@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Nordsjælland drone-simulator</title>
+<meta name="claude:search" content="A 3D drone flight simulator over North Zealand, Denmark (Hørsholm, Vedbæk, Rungsted, Birkerød, Holte), built from real map data with terrain, forests and tens of thousands of buildings. A reconnaissance-style view with a NATO-style 2D map tab (MGRS 1 km grid, contours, forest, water, roads, buildings) that places your own position from device location or a typed MGRS or latitude/longitude: road names and route numbers, a crosshair that reads out MGRS grid coordinates and range, altitude presets, a straight-down camera and markers you can drop and copy. Field sessions: name and start a session that logs every position with date and time, mark MGRS grid squares to watch, get automatic SITREPs when your phone or a group member approaches or enters a marked grid, write manual SITREPs, and produce a report with map, tracks, grid visits and full log. Group tracking layer: a demo group or Meshtastic positions over MQTT shown with friendly-unit symbols, trails, age of each position and stale warnings, plus a group list and a fit-to-group view. Field tools on the NATO map: route measuring with elevation profile and march time, line-of-sight with terrain, forest and earth curvature, bearings in NATO mils (magnetic and grid), red night mode and a tactical place-name filter. Fly without a drone model: an orange ring marks the point below you and a 10-second track shows where you are heading, with keyboard, gamepad or on-screen joysticks, switch between chase, first-person, high and nadir camera, and jump to towns from a minimap. Around 500 labelled place names (villages, churches, harbours, forests, lakes, hills and sights) help with orientation, and a searchable place list. Dark mission-control style HUD over a full-screen 3D view.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--acc:#f07a3a;--ink:#eef1f4;--dim:#9aa4ae;--pan:rgba(16,20,26,.78);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0e1218;color:var(--ink);font:15px/1.4 Barlow,system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.pan{background:var(--pan);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.08);border-radius:12px}
+button{font:600 15px Barlow,system-ui,sans-serif;color:var(--ink);background:var(--pan);border:1px solid rgba(255,255,255,.1);border-radius:10px;min-height:44px;padding:0 12px;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}
+button span{color:var(--acc)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#places{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.55);z-index:5}
+#places.on{display:flex}
+#places .pan{padding:14px;width:min(620px,94vw);max-height:84vh}
+#places h2{margin:0 0 10px;font-size:22px}
+#plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+#plist button{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:6px 10px;line-height:1.2}#plist small{font-size:12px}#plist p{color:var(--dim)}
+#pbar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}#pbar input,#pbar select{font:16px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);border-radius:10px;min-height:44px;padding:0 12px}#pbar input{flex:1 1 220px}#pbar select{flex:1 1 150px}#pbar option{background:#1a2028}
+#places .pan{display:flex;flex-direction:column}#plist{overflow:auto}
+.joy{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(16,20,26,.45);border:1.5px solid rgba(255,255,255,.18);display:none;touch-action:none}
+.joy.l{left:max(18px,env(safe-area-inset-left))}.joy.r{right:max(18px,env(safe-area-inset-right))}
+.joy i{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(240,122,58,.85);box-shadow:0 2px 12px rgba(0,0,0,.4)}
+.joy small{position:absolute;width:100%;text-align:center;top:-22px;font-size:12px;color:var(--dim)}
+body.touch .joy{display:block}
+#help{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));padding:8px 12px;font-size:13px;color:var(--dim);max-width:360px}
+#help b{color:var(--ink);font-weight:600}
+body.touch #help{display:none}
+#alt{position:fixed;left:max(10px,env(safe-area-inset-left));top:50%;transform:translateY(-35%);display:flex;flex-direction:column;gap:4px;padding:5px;width:64px;z-index:2}
+#alt button{justify-content:center;min-height:40px;padding:0;font-size:15px;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.06)}
+#alt #aUp,#alt #aDn{min-height:48px;font-size:18px;color:var(--acc)}
+#alt button.on{background:var(--acc);color:#1a0f08;border-color:var(--acc)}
+#alt small{font-size:12px;color:var(--dim);text-align:center;line-height:1.1}
+#xh{position:fixed;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+#xh::before,#xh::after{content:"";position:absolute;background:rgba(255,255,255,.85);left:50%;top:-9px;width:1.5px;height:50px;margin-left:-.75px}
+#xh::after{transform:rotate(90deg)}
+#toast{position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);background:var(--pan);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 12px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.on{opacity:1}
+#pins{margin-top:12px;font-size:14px;color:var(--dim)}#pins button{display:inline-flex;margin:4px 6px 0 0;min-height:40px}
+#map{position:fixed;inset:0;z-index:20;display:none;background:#bfe0f2;color:#111}
+#map.on{display:block}
+#mcv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#map button{background:#fff;color:#111;border:1.5px solid #1b2a3a;backdrop-filter:none;justify-content:center}
+#map button.pri{background:#143c8c;color:#fff;border-color:#143c8c}
+#map button.on{background:#dbe6ff}
+#mtb{position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;gap:6px;flex-wrap:wrap}
+#mzm{position:absolute;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 60px);display:flex;flex-direction:column;gap:6px}
+#mzm button{width:48px;font-size:22px}
+#mbot{position:absolute;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:max(44px,calc(env(safe-area-inset-bottom) + 40px));background:rgba(255,255,255,.94);border:1.5px solid #1b2a3a;border-radius:12px;padding:10px 12px;font-size:14px;max-width:640px;margin:0 auto}
+#mbot b{font-weight:700}#mhead{color:#444;margin-bottom:4px}#mhead b{color:#143c8c;font-variant-numeric:tabular-nums}
+#minfo span{font-variant-numeric:tabular-nums}
+#mtool[hidden]{display:none}#mtxt{margin-top:6px;font-variant-numeric:tabular-nums}#mtxt .ok{color:#1a7f2e;font-weight:700}#mtxt .no{color:#c0261d;font-weight:700}#mtxt small{display:block;color:#555;font-size:13px}
+#mprof{display:block;width:100%;height:96px;margin-top:6px;border:1px solid #c9ccd1;border-radius:6px;background:#fff}
+#mbot{max-height:52vh;overflow:auto}
+#map .row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}#map .row button[hidden]{display:none}
+#mdlg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,20,30,.45)}
+#mdlg.on{display:flex}
+#mdlg .pan{background:#fff;color:#111;padding:16px;width:min(460px,92vw);border:1.5px solid #1b2a3a}
+#mdlg h2{margin:0 0 6px;font-size:22px}#mdlg p{margin:0 0 10px;color:#333}
+#mpos{width:100%;font:16px Barlow,system-ui,sans-serif;min-height:46px;padding:0 12px;border:1.5px solid #1b2a3a;border-radius:10px}
+#top{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));padding:7px 11px;font-size:14px;color:var(--dim);max-width:min(460px,calc(100% - 200px));line-height:1.35}
+#top b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}#top em{font-style:normal;color:var(--dim);font-size:12px;margin-left:1px}
+#stats{display:flex;flex-wrap:wrap;gap:0 12px}#stats b{font-size:16px}
+#aim b{color:#ffd9c2}#aimB{color:var(--ink);font-variant-numeric:tabular-nums}#aimB:empty{display:none}
+#where{font-size:13px}
+#rt{position:fixed;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:172px;display:flex;flex-direction:column;gap:6px;z-index:3}
+#qrow{display:grid;grid-template-columns:1fr 1fr;gap:5px}#qrow button{justify-content:center;padding:0 4px}button.grpb{border-color:#3b8cff}
+#mapbox{padding:5px}#mapbox[hidden]{display:none}
+#mini{display:block;width:100%;aspect-ratio:1;border-radius:8px;cursor:crosshair}
+#menu{display:none;flex-direction:column;gap:5px;padding:6px;max-height:calc(100vh - 120px);overflow:auto}#menu.on{display:flex}
+#menu button{background:rgba(255,255,255,.05)}
+.decl{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dim);padding:2px 4px}
+.decl input{width:58px;font:16px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:8px;min-height:38px;padding:0 6px}
+button.mapb{border-color:#5d86d6}
+#help[hidden]{display:none}
+#night,#dim{position:fixed;inset:0;pointer-events:none;z-index:100;display:none}
+#night{background:#ff1500;mix-blend-mode:multiply}#dim{background:#000}
+body.nt #night,body.nt #dim{display:block}body.nt #dim{opacity:var(--dimv,.35)}
+#ses{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.55);z-index:26}#ses.on{display:flex}
+#ses .pan{padding:14px;width:min(600px,94vw);max-height:88vh;overflow:auto;background:rgba(16,20,26,.96)}
+#ses h3{margin:14px 0 4px;font-size:17px}#ses .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center}#ses .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}#ses .red{background:#b3261e;border-color:#b3261e;color:#fff}
+#ses label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--dim);margin:6px 0}#ses label.inl{flex-direction:row;align-items:center;gap:6px;margin:0}
+#ses input,#ses textarea,#ses select{font:16px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:10px;min-height:44px;padding:6px 10px}
+.seg{display:inline-flex;gap:0}.seg button{border-radius:0;min-width:64px;justify-content:center}.seg button:first-child{border-radius:10px 0 0 10px}.seg button:last-child{border-radius:0 10px 10px 0}.seg button.on{background:#ff8a1f;border-color:#ff8a1f;color:#111}
+#sLog{max-height:30vh;overflow:auto;font-size:13px;background:rgba(0,0,0,.25);border-radius:10px;padding:6px 8px}.le{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.06)}.le b{font-variant-numeric:tabular-nums;color:var(--dim);font-weight:600}.le.sitrep{color:#ffb4a8}.le.grid{color:#ffc27a}
+.gr{display:flex;gap:6px;margin:4px 0}.gr button:first-child{flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px 10px}.gr small{color:var(--dim);font-size:12px}.gr button:last-child{width:44px;justify-content:center}
+button.rec{background:#b3261e!important;border-color:#b3261e!important;color:#fff!important}button.flash{animation:fl .5s 6 alternate}@keyframes fl{to{background:#ffcf33;color:#111}}
+#qrow #bSes{grid-column:span 2}#mGrid.on{background:#ff8a1f;border-color:#ff8a1f;color:#111}
+#rep{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;background:#fff}#rep.on{display:flex}
+#rbar{display:flex;gap:6px;flex-wrap:wrap;padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:#10141a}#rbar .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
+#rFrame{flex:1;border:0;width:100%;background:#fff}
+#grp{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.55);z-index:25}#grp.on{display:flex}
+#grp .pan{padding:14px;width:min(560px,94vw);max-height:86vh;overflow:auto;background:rgba(16,20,26,.95)}
+.ghead{display:flex;justify-content:space-between;align-items:center}.ghead h2{margin:0;font-size:22px}.ghead button{width:44px;justify-content:center}
+.gsrc{margin:4px 0 8px;color:var(--dim)}.gsrc b{color:var(--ink)}
+#grp .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}#grp .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
+#glist{display:flex;flex-direction:column;gap:5px;margin:8px 0}#glist p{color:var(--dim)}
+#glist button{display:grid;grid-template-columns:14px 1fr;gap:0 10px;text-align:left;padding:8px 10px;align-items:center}
+#glist i{width:14px;height:10px;border:2px solid #0b2a66;grid-row:span 2}#glist small{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+#grp details{margin-top:8px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px}#grp summary{cursor:pointer;min-height:36px;font-weight:600}
+#grp label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--dim);margin:6px 0}
+#grp input{font:16px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:10px;min-height:44px;padding:0 10px}
+.gnote{font-size:13px;color:var(--dim);margin:4px 0}#grp h3{margin:14px 0 2px;font-size:17px}
+#grp label.chk{flex-direction:row;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-height:44px}#grp label.chk input{width:22px;height:22px;min-height:0}
+#credit{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(4px,env(safe-area-inset-bottom));font-size:12px;color:rgba(255,255,255,.55)}
+#load{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 40%,#1b2a36,#0b0f14);text-align:center;padding:20px}
+#load h1{margin:0;font-size:clamp(32px,6vw,52px);line-height:1.05}
+#load p{margin:0;color:var(--dim);max-width:46ch}
+#bar{width:min(320px,80vw);height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#lmsg{font-variant-numeric:tabular-nums}
+@media(max-width:640px){#alt{width:56px;transform:translateY(-45%)}#alt button{min-height:36px;font-size:14px}#alt small{display:none}#rt{width:128px}#top{max-width:calc(100% - 150px);font-size:13px}#stats b{font-size:15px}#where{display:none}}
+@media(max-height:500px){.joy{width:116px;height:116px}#mapbox{display:none}#where{display:none}}
+body.touch #credit{bottom:auto;top:auto;left:50%;transform:translateX(-50%);bottom:max(2px,env(safe-area-inset-bottom));right:auto}
+</style>
+</head>
+<body>
+<div id="load">
+  <h1>Nordsjælland fra luften</h1>
+  <p>Henter terræn, skov, veje, 88.000 bygninger og 660 stednavne fra OpenStreetMap…</p>
+  <div id="bar"><i></i></div>
+  <p id="lmsg">Starter</p>
+</div>
+<canvas id="gl"></canvas>
+<div id="top" class="pan">
+  <div id="stats"><span>AGL <b id="sAgl">0</b></span><span>Fart <b id="sSpd">0</b></span><span>Kurs <b id="sHdg">N</b></span><span>o.h. <b id="sAsl">0</b></span></div>
+  <div id="aim">Sigte <b id="aimG">–</b> <span id="aimD"></span></div>
+  <div id="aimB"></div>
+  <div id="where">Nær <b id="near">–</b> <span id="coord"></span></div>
+</div>
+<div id="rt">
+  <div id="qrow"><button id="bMenu" aria-expanded="false">Menu</button><button id="bMap" class="mapb">Kort</button><button id="bMk">Mark</button><button id="bGrp" class="grpb">Gruppe</button><button id="bSes">Session</button></div>
+  <div id="mapbox" class="pan"><canvas id="mini" width="320" height="320"></canvas></div>
+  <div id="menu" class="pan">
+    <button id="bCam">Kamera <span id="vCam">Bag</span></button>
+    <button id="bSpd">Fart <span id="vSpd">Normal</span></button>
+    <button id="bNm">Navne <span id="vNm">Taktisk</span></button>
+    <button id="bRd">Veje <span id="vRd">Til</span></button>
+    <button id="bNt">Nat <span id="vNt">Fra</span></button>
+    <button id="bPr">MGRS <span id="vPr">10 cifre</span></button>
+    <button id="bMini">Minikort <span id="vMini">Til</span></button>
+    <label class="decl">Misvisning <input id="decl" type="number" step="0.1" inputmode="decimal"> ° Ø</label>
+    <button id="bPl">Søg sted/vej <span>›</span></button>
+    <button id="bHelp">Taster <span>?</span></button>
+  </div>
+</div>
+<div id="alt" class="pan"><button id="aUp" aria-label="Op">▲</button><button data-a="1000">1000</button><button data-a="300">300</button><button data-a="100">100</button><button data-a="30">30</button><button id="aDn" aria-label="Ned">▼</button><small>m over terræn</small></div>
+<div id="xh"></div>
+<div id="toast"></div>
+<div id="map"><canvas id="mcv"></canvas>
+  <div id="mtb"><button id="mBack">‹ 3D</button><button id="mGps" class="pri">Min position</button><button id="mFol" class="on">Følg</button><button id="mIn">Indtast</button><button id="mSes">Session</button><button id="mGrid">Grid</button><button id="mGrp">Gruppe</button><button id="mMeas">Mål</button><button id="mLos">Sigtelinje</button></div>
+  <div id="mzm"><button id="mZi" aria-label="Zoom ind">+</button><button id="mZo" aria-label="Zoom ud">−</button></div>
+  <div id="mbot"><div id="mhead">Kortcentrum <b id="mctr"></b></div><div id="minfo"></div><div id="mtool" hidden><div id="mtxt"></div><canvas id="mprof"></canvas><div class="row"><button id="mUndo">Fortryd</button><button id="mClr">Ryd</button></div></div><div class="row"><button id="mFly" hidden>Flyv dronen hertil</button><button id="mPin">Marker</button></div></div>
+  <div id="mdlg"><div class="pan"><h2>Din position</h2><p id="mdmsg"></p><input id="mpos" placeholder="33U VB 80814 05888" autocomplete="off"><div class="row"><button id="mdOk" class="pri">Vis på kortet</button><button id="mdNo">Annuller</button></div></div></div>
+</div>
+<div id="ses"><div class="pan">
+  <div class="ghead"><h2>Session</h2><button id="sClose" aria-label="Luk">✕</button></div>
+  <div id="sNew">
+    <p class="gnote">En session logger alle positioner, markerede grids og SITREPs med dato og tid, og gemmes løbende på telefonen.</p>
+    <label>Navn <input id="sName0" placeholder="fx Patrulje Folehaven" autocomplete="off"></label>
+    <div class="row"><button id="sStart" class="pri">Start session</button></div>
+  </div>
+  <div id="sAct" hidden>
+    <label>Navn <input id="sTitle" autocomplete="off"></label>
+    <p id="sInfo" class="gnote"></p>
+    <label>Ny SITREP (bruger din position og sigtepunktet) <textarea id="sTxt" rows="2" placeholder="Hvad ser du?"></textarea></label>
+    <div class="row"><button id="sLogBtn" class="pri">Log SITREP</button><button id="sRep">Rapport</button><button id="sStop" class="red">Afslut</button></div>
+    <h3>Log</h3><div id="sLog"></div>
+  </div>
+  <h3>Overvågede grids</h3>
+  <div class="row"><span class="gnote">Størrelse</span><span id="sGsz" class="seg"><button data-s="1000">1 km</button><button data-s="100">100 m</button></span>
+    <label class="inl">Varsel ved <select id="sNear"><option value="50">50 m</option><option value="100">100 m</option><option value="200">200 m</option><option value="500">500 m</option></select></label></div>
+  <div id="sGrids"></div>
+  <h3>Gemte sessioner</h3><div id="sOld"></div>
+</div></div>
+<div id="rep"><div id="rbar"><button id="rClose">‹ Tilbage</button><button id="rShare" class="pri">Del</button><button id="rSave">Hent</button><button id="rCopy">Kopiér tekst</button><button id="rPrint">Udskriv / PDF</button></div><iframe id="rFrame" title="Rapport"></iframe></div>
+<div id="grp"><div class="pan">
+  <div class="ghead"><h2>Gruppe</h2><button id="gClose" aria-label="Luk">✕</button></div>
+  <p class="gsrc">Kilde: <b id="gSrc">Ingen kilde</b></p>
+  <div class="row"><button id="gFit" class="pri">Vis gruppen</button><button id="gDemo">Start demo</button></div>
+  <div id="glist"></div>
+  <details id="gDet"><summary>Forbindelse og deling</summary>
+    <p class="gnote">Virker kun, når siden ligger på jeres egen https-adresse. Inde i Claude er forbindelser til andre servere spærret.</p>
+    <label>Server <input id="gUrl" placeholder="wss://din-server:8884/mqtt" autocomplete="off"></label>
+    <label>Brugernavn <input id="gUser" autocomplete="off"></label>
+    <label>Kodeord <input id="gPass" type="password" autocomplete="off"></label>
+    <label>Emne <input id="gTopic" autocomplete="off"></label>
+    <label>Gruppenøgle (samme hos alle, krypterer positionerne) <input id="gKey" type="password" autocomplete="off"></label>
+    <label class="chk"><input id="gRem" type="checkbox"> Husk kodeord og nøgle på denne telefon</label>
+    <div class="row"><button id="gCon" class="pri">Forbind</button><button id="gDis">Afbryd</button></div>
+    <p id="gStat" class="gnote">Ikke forbundet</p>
+    <h3>Del min position</h3>
+    <label>Kaldenavn <input id="sName" maxlength="20" placeholder="fx Alfa-1" autocomplete="off"></label>
+    <label class="chk"><input id="sOn" type="checkbox"> Del telefonens position med gruppen</label>
+    <p id="sStat" class="gnote">Deler ikke</p>
+    <p class="gnote">Hold siden åben med skærmen tændt. iPhone stopper positionen, når skærmen låses eller du skifter app.</p>
+  </details>
+</div></div>
+<div id="places"><div class="pan"><h2>Flyv til</h2><div id="pbar"><input id="pq" type="search" placeholder="Søg sted eller vej, fx Dueodde, Vestergade, 38" aria-label="Søg sted"><select id="pf" aria-label="Type"></select></div><div id="plist"></div><div id="pins"></div></div></div>
+<div class="joy l" id="jl"><small>Højde · drej</small><i></i></div>
+<div class="joy r" id="jr"><small>Frem · sideværts</small><i></i></div>
+<div id="help" class="pan" hidden><b>W/S</b> frem/tilbage · <b>A/D</b> sideværts · <b>←/→</b> eller <b>Q/E</b> drej · <b>↑/↓</b> op/ned · <b>1–4</b> højde 30/100/300/1000 m · <b>M</b> marker · <b>V</b> veje · <b>N</b> nat · <b>K</b> kort · <b>C</b> kamera · <b>F</b> fart · <b>Shift</b> boost · farten stiger med højden</div>
+<div id="credit">© OpenStreetMap-bidragydere · EU-DEM</div>
+<div id="night"></div><div id="dim"></div>
+
+<script src="config.js"></script>
+<script src="three.min.js"></script>
+<script>window.THREE||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>')</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const touch=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window;
+if(touch)document.body.classList.add('touch');
+const MOB=touch&&Math.min(screen.width,screen.height)<900;
+let LON0=14.92,LAT0=55.14,KX=Math.cos(LAT0*Math.PI/180)*111320;const KY=110574;
+let EXT=19500;const RES=MOB?320:400;let CELL=2*EXT/RES; // terrain spans [-EXT,EXT]
+const lmsg=$('lmsg'),bar=$('bar').firstElementChild;
+const step=(t,p)=>{lmsg.textContent=t;if(p!=null)bar.style.width=p+'%';return new Promise(r=>setTimeout(r,30))};
+
+async function load(){
+  const res=await fetch('data.json');
+  const rd=res.body.getReader();let got=0,chunks=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;
+    lmsg.textContent=`Henter kortdata · ${(got/1048576).toFixed(1)} MB`;bar.style.width=Math.min(40,got/(+res.headers.get('content-length')||3300000)*40)+'%'}
+  const all=new Uint8Array(got);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+  return JSON.parse(new TextDecoder().decode(all));
+}
+const dec=(a,q,s=0)=>{const o=new Float32Array(a.length-s);let x=0,z=0;for(let i=s;i<a.length;i+=2){x+=a[i];z+=a[i+1];o[i-s]=x*q;o[i-s+1]=z*q}return o};
+
+load().then(build).catch(e=>{lmsg.textContent='Kunne ikke indlæse: '+e.message;console.error(e)});
+
+async function build(D){
+  const META=D.meta||{name:'Bornholm'};
+  if(META.search)$('pq').placeholder='Søg sted eller vej, '+META.search;
+  if(D.meta){LON0=META.lon0;LAT0=META.lat0;KX=Math.cos(LAT0*Math.PI/180)*111320;EXT=META.ext;CELL=2*EXT/RES}
+  // field settings, remembered on this device
+  const SET=Object.assign({names:'taktisk',roads:true,night:0,prec:5,mini:true,decl:5.5},(()=>{try{return JSON.parse(localStorage.getItem('bh-set')||'{}')}catch(e){return {}}})());
+  const saveSet=()=>{try{localStorage.setItem('bh-set',JSON.stringify(SET))}catch(e){}};
+  const NONTAC=new Set(['sight','minor','area']);
+  const nameOK=L=>L.type==='pin'||(SET.names!=='fra'&&!(SET.names==='taktisk'&&NONTAC.has(L.type)));
+  /* ---------- 2D layers: texture + mask ---------- */
+  await step('Tegner landskab',45);
+  const TS=MOB?2048:4096, MS=2048;
+  const tc=document.createElement('canvas');tc.width=tc.height=TS;const g=tc.getContext('2d');
+  const mc=document.createElement('canvas');mc.width=mc.height=MS;const m=mc.getContext('2d');
+  const land=D.land.map(p=>p.map(r=>dec(r,2))), forest=D.f.map(p=>p.map(r=>dec(r,2))), water=D.w.map(p=>p.map(r=>dec(r,2)));
+  const roads=D.r.map(r=>({c:r[0],p:dec(r,2,1)}));
+  const bld=D.b.map(b=>({t:b[0],h:b[1],p:dec(b,.5,2)}));
+  const path=(ctx,S,rings)=>{ctx.beginPath();const k=S/(2*EXT);for(const r of rings){for(let i=0;i<r.length;i+=2){const X=(r[i]+EXT)*k,Y=(r[i+1]+EXT)*k;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)}ctx.closePath()}};
+  const line=(ctx,S,r)=>{ctx.beginPath();const k=S/(2*EXT);for(let i=0;i<r.length;i+=2){const X=(r[i]+EXT)*k,Y=(r[i+1]+EXT)*k;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)}};
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  // texture
+  g.fillStyle='#1b4f6e';g.fillRect(0,0,TS,TS);
+  g.fillStyle='#71894a';for(const p of land){path(g,TS,p);g.fill('evenodd')}
+  g.save();path(g,TS,land.flat());g.clip('evenodd');
+  const fields=['#7a8c52','#7f8f55','#83905a','#768a50','#7d8b57','#798d53','#818e59','#7b8a54','#778b51','#7e8f56'];
+  const k=TS/(2*EXT);
+  for(let i=0;i<(MOB?9000:16000);i++){const x=rnd()*TS,y=rnd()*TS,w=(120+rnd()*420)*k,h=(80+rnd()*300)*k,a=(rnd()-.5)*.6+(rnd()<.5?0:Math.PI/2);
+    g.save();g.translate(x,y);g.rotate(a);g.fillStyle=fields[(rnd()*fields.length)|0];g.globalAlpha=.85;g.fillRect(-w/2,-h/2,w,h);
+    g.globalAlpha=.25;g.strokeStyle='#4c6630';g.lineWidth=Math.max(1,4*k);g.strokeRect(-w/2,-h/2,w,h);g.restore()}
+  g.globalAlpha=1;
+  g.lineWidth=40*k;g.strokeStyle='#e6dcb8';for(const p of land){path(g,TS,p);g.stroke()} // beaches
+  g.restore();
+  g.fillStyle='#2f4f25';for(const p of forest){path(g,TS,p);g.fill('evenodd')}
+  g.fillStyle='#2b6688';for(const p of water){path(g,TS,p);g.fill('evenodd')}
+  const RW=[[11,'#b9b4aa'],[8,'#b0ab9f'],[5,'#a49f92'],[0,0],[3,'#9a8f72']];
+  g.lineCap='round';g.lineJoin='round';
+  for(const cls of [4,2,1,0])for(const r of roads)if(r.c===cls){g.strokeStyle=RW[cls][1];g.lineWidth=Math.max(1.2,RW[cls][0]*k);line(g,TS,r.p);g.stroke()}
+  g.fillStyle='#6d6a64';for(const b of bld){path(g,TS,[b.p]);g.fill()}
+  // mask: R land, G forest, B blocked
+  m.fillStyle='#000';m.fillRect(0,0,MS,MS);
+  m.fillStyle='#f00';for(const p of land){path(m,MS,p);m.fill('evenodd')}
+  m.fillStyle='#ff0';for(const p of forest){path(m,MS,p);m.fill('evenodd')}
+  m.fillStyle='#000';for(const p of water){path(m,MS,p);m.fill('evenodd')}
+  m.strokeStyle='#f0f';m.lineWidth=2;for(const r of roads){line(m,MS,r.p);m.stroke()}
+  m.fillStyle='#f0f';for(const b of bld){path(m,MS,[b.p]);m.fill()}
+  const M=m.getImageData(0,0,MS,MS).data;
+  const mask=(x,z)=>{const i=Math.floor((x+EXT)/(2*EXT)*MS),j=Math.floor((z+EXT)/(2*EXT)*MS);if(i<0||j<0||i>=MS||j>=MS)return 0;return 4*(j*MS+i)};
+  // minimap image
+  const mini=$('mini'),mx=mini.getContext('2d');
+  const MB=document.createElement('canvas');MB.width=MB.height=320;const MBc=MB.getContext('2d');
+  const MV=META.mv||[-17500,-20000,35000]; // minimap view: x0,z0,size
+  MBc.drawImage(tc,(MV[0]+EXT)*k,(MV[1]+EXT)*k,MV[2]*k,MV[2]*k,0,0,320,320);
+
+  /* ---------- terrain ---------- */
+  await step('Bygger terræn',55);
+  const E=D.e,N=E.N,[lo0,lo1,la0,la1]=E.bbox;
+  const eh=(i,j)=>{i=Math.max(0,Math.min(N-1,i));j=Math.max(0,Math.min(N-1,j));return E.h[j*N+i]/10};
+  const cub=(p0,p1,p2,p3,t)=>p1+.5*t*(p2-p0+t*(2*p0-5*p1+4*p2-p3+t*(3*(p1-p2)+p3-p0)));
+  const demH=(x,z)=>{const lon=LON0+x/KX,lat=LAT0-z/KY;const fi=(lon-lo0)/(lo1-lo0)*(N-1),fj=(lat-la0)/(la1-la0)*(N-1);
+    const i=Math.floor(fi),j=Math.floor(fj),tx=fi-i,ty=fj-j;const r=[];for(let b=-1;b<3;b++)r.push(cub(eh(i-1,j+b),eh(i,j+b),eh(i+1,j+b),eh(i+2,j+b),tx));return cub(r[0],r[1],r[2],r[3],ty)};
+  const V=RES+1,HG=new Float32Array(V*V);
+  for(let j=0;j<V;j++)for(let i=0;i<V;i++){const x=-EXT+i*CELL,z=-EXT+j*CELL;const mi=mask(x,z);const onL=mi&&M[mi]>128;
+    let h=demH(x,z);h=onL?Math.max(.6,h):Math.min(h,-4)-6;HG[j*V+i]=h}
+  // soften coast: blend land-adjacent sea verts
+  const ground=(x,z)=>{const fx=(x+EXT)/CELL,fz=(z+EXT)/CELL;let i=Math.floor(fx),j=Math.floor(fz);if(i<0||j<0||i>=RES||j>=RES)return -30;
+    const u=fx-i,v=fz-j,a=HG[j*V+i],b=HG[j*V+i+1],c=HG[(j+1)*V+i],d=HG[(j+1)*V+i+1];
+    return u+v<1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v)};
+  const tg=new THREE.PlaneGeometry(2*EXT,2*EXT,RES,RES);tg.rotateX(-Math.PI/2);
+  {const p=tg.attributes.position;for(let n=0;n<p.count;n++){const i=n%V,j=(n/V)|0;p.setY(n,HG[j*V+i])}tg.computeVertexNormals()}
+  // note: PlaneGeometry rotated: row j runs from z=-EXT to +EXT, matches HG layout
+
+  /* ---------- three setup ---------- */
+  const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:!MOB,logarithmicDepthBuffer:true,powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,MOB?1.3:1.5));renderer.setSize(innerWidth,innerHeight);
+  const scene=new THREE.Scene();
+  const SKY=new THREE.Color('#c9dbe8');
+  scene.fog=new THREE.Fog(SKY,800,16000);
+  const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.3,90000);
+  scene.add(new THREE.HemisphereLight('#dcebff','#5a5236',.62));
+  const sun=new THREE.DirectionalLight('#fff1d8',.82);sun.position.set(-0.55,0.62,0.45);scene.add(sun);
+  // sky dome
+  const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{},
+    vertexShader:'varying vec3 vp;void main(){vp=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.999999;}',
+    fragmentShader:'varying vec3 vp;void main(){float h=max(vp.y,0.);vec3 c=mix(vec3(.79,.86,.91),vec3(.32,.55,.82),pow(h,.55));float s=max(dot(vp,normalize(vec3(-.55,.62,.45))),0.);c+=vec3(1.,.85,.6)*pow(s,64.)*.8+vec3(1.,.9,.7)*pow(s,8.)*.15;gl_FragColor=vec4(c,1.);}'});
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(1,32,16),skyMat);sky.scale.setScalar(80000);sky.frustumCulled=false;sky.renderOrder=-1;scene.add(sky);
+  // terrain material with detail noise
+  const tex=new THREE.CanvasTexture(tc);tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  const dc=document.createElement('canvas');dc.width=dc.height=256;{const c=dc.getContext('2d'),id=c.createImageData(256,256);for(let i=0;i<id.data.length;i+=4){const v=150+rnd()*70|0;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255}c.putImageData(id,0,0);c.filter='blur(1px)';c.drawImage(dc,0,0)}
+  const dtex=new THREE.CanvasTexture(dc);dtex.wrapS=dtex.wrapT=THREE.RepeatWrapping;
+  const tmat=new THREE.MeshLambertMaterial({map:tex});
+  tmat.onBeforeCompile=s=>{s.uniforms.dmap={value:dtex};s.fragmentShader='uniform sampler2D dmap;\n'+s.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.rgb*=mix(1.,texture2D(dmap,vUv*900.).r*1.4,.55)*mix(1.,texture2D(dmap,vUv*90.).r*1.4,.35);')};
+  const terrain=new THREE.Mesh(tg,tmat);scene.add(terrain);
+  // sea
+  const sea=new THREE.Mesh(new THREE.PlaneGeometry(300000,300000).rotateX(-Math.PI/2),new THREE.MeshPhongMaterial({color:'#1f5e80',specular:'#3a5566',shininess:25,transparent:true,opacity:.86}));
+  sea.position.y=0;scene.add(sea);
+
+  /* ---------- buildings ---------- */
+  await step(`Rejser ${(D.b.length).toLocaleString('da-DK')} bygninger`,65);
+  const CH=3000,chunks=new Map();
+  const ck=(x,z)=>Math.floor(x/CH)+','+Math.floor(z/CH);
+  const getC=key=>{let c=chunks.get(key);if(!c){c={p:[],n:[],c:[]};chunks.set(key,c)}return c};
+  const WALL=[[239,236,228],[236,231,215],[226,186,96],[222,200,140],[214,146,108],[232,226,210],[200,92,64],[245,243,238]];
+  const ROOF=[[160,66,44],[150,60,40],[72,76,82],[55,56,60],[170,80,52],[96,90,86]];
+  const col=new THREE.Color();
+  const tri=(C,a,b,c2,rgb)=>{const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c2[0]-a[0],vy=c2[1]-a[1],vz=c2[2]-a[2];
+    let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+    C.p.push(...a,...b,...c2);for(let i=0;i<3;i++){C.n.push(nx,ny,nz);C.c.push(rgb[0],rgb[1],rgb[2])}};
+  const quad=(C,a,b,c2,d,rgb)=>{tri(C,a,b,c2,rgb);tri(C,a,c2,d,rgb)};
+  for(const B of bld){
+    let P=[];for(let i=0;i<B.p.length;i+=2)P.push([B.p[i],B.p[i+1]]);
+    if(P.length<3)continue;
+    let A=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a[0]*b[1]-b[0]*a[1]}
+    if(A<0)P.reverse();A=Math.abs(A)/2;if(A<6)continue;
+    let cx=0,cz=0,gmin=1e9,gmax=-1e9;for(const p of P){cx+=p[0];cz+=p[1];const h=ground(p[0],p[1]);gmin=Math.min(gmin,h);gmax=Math.max(gmax,h)}
+    cx/=P.length;cz/=P.length;
+    const r1=rnd();
+    let wallH=B.h, wall, roof, gable=false;
+    if(B.t===2){wallH=wallH||14;wall=[245,243,238];roof=[60,62,66];gable=true}
+    else if(B.t===3){wallH=wallH||9;wall=[150,146,136];roof=wall}
+    else if(B.t===1){wallH=wallH||(A>600?8:5);wall=[205,203,198];roof=A>600?[120,124,128]:ROOF[(r1*ROOF.length)|0];gable=A<600}
+    else {wallH=wallH||(A>220?6:4.2);wall=WALL[(r1*WALL.length)|0];roof=ROOF[(rnd()*ROOF.length)|0];gable=true}
+    const y0=gmin-.6,y1=gmax+wallH;
+    const C=getC(ck(cx,cz));
+    for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];quad(C,[a[0],y0,a[1]],[b[0],y0,b[1]],[b[0],y1,b[1]],[a[0],y1,a[1]],wall)}
+    if(gable&&P.length===4){
+      let [p0,p1,p2,p3]=P;const d01=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]),d12=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]);
+      if(d12>d01)[p0,p1,p2,p3]=[p1,p2,p3,p0];
+      const w=Math.min(d01,d12),rh=Math.min(w*.45,7);
+      const R1=[(p1[0]+p2[0])/2,y1+rh,(p1[1]+p2[1])/2],R2=[(p3[0]+p0[0])/2,y1+rh,(p3[1]+p0[1])/2];
+      const q=p=>[p[0],y1,p[1]];
+      quad(C,q(p0),q(p1),R1,R2,roof);quad(C,q(p2),q(p3),R2,R1,roof);
+      tri(C,q(p1),q(p2),R1,wall);tri(C,q(p3),q(p0),R2,wall);
+      if(B.t===2){ // church tower at the short end
+        const tx=R2[0]+(p0[0]-p1[0])*.0,tz=R2[2];const s=Math.min(w*.45,4.5),th=y1+rh+8;
+        const ux=(p1[0]-p0[0])/Math.max(d01,d12),uz=(p1[1]-p0[1])/Math.max(d01,d12);const vx=-uz,vz=ux;
+        const c0=[tx-ux*0+vx*s,tz-uz*0+vz*s],c1=[tx+ux*2*s+vx*s,tz+uz*2*s+vz*s],c2=[tx+ux*2*s-vx*s,tz+uz*2*s-vz*s],c3=[tx-vx*s,tz-vz*s];
+        const T=[c0,c1,c2,c3];for(let i=0;i<4;i++){const a=T[i],b=T[(i+1)%4];quad(C,[a[0],y0,a[1]],[a[0],th,a[1]],[b[0],th,b[1]],[b[0],y0,b[1]],wall)}
+        const mx2=(c0[0]+c2[0])/2,mz2=(c0[1]+c2[1])/2,top=[mx2,th+7,mz2];
+        for(let i=0;i<4;i++){const a=T[i],b=T[(i+1)%4];tri(C,[a[0],th,a[1]],top,[b[0],th,b[1]],[52,54,58])}
+      }
+    }else{
+      const tris=THREE.ShapeUtils.triangulateShape(P.map(p=>new THREE.Vector2(p[0],p[1])),[]);
+      for(const t of tris)tri(C,[P[t[0]][0],y1,P[t[0]][1]],[P[t[2]][0],y1,P[t[2]][1]],[P[t[1]][0],y1,P[t[1]][1]],roof);
+    }
+  }
+  const bmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const bmeshes=[];
+  for(const [key,C] of chunks){const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(C.p,3));
+    geo.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(C.n.map(v=>Math.round(v*127))),3,true));
+    const cc=new Uint8Array(C.c);
+    geo.setAttribute('color',new THREE.BufferAttribute(cc,3,true));geo.computeBoundingSphere();
+    const mesh=new THREE.Mesh(geo,bmat);scene.add(mesh);bmeshes.push(mesh)}
+  chunks.clear();
+
+  /* ---------- trees ---------- */
+  await step('Planter skov',80);
+  const coneG=new THREE.ConeGeometry(1,1,7,1);coneG.translate(0,.5,0);
+  const blobG=new THREE.IcosahedronGeometry(1,1);blobG.scale(1,.85,1);blobG.translate(0,.55,0);
+  const tchunks=new Map();const tget=key=>{let c=tchunks.get(key);if(!c){c={a:[],b:[]};tchunks.set(key,c)}return c};
+  const dens=MOB?.35:1.25,px=2*EXT/MS;
+  for(let j=0;j<MS;j++)for(let i=0;i<MS;i++){const o=4*(j*MS+i);const forestPx=M[o+1]>128,open=M[o]>128&&M[o+1]<128&&M[o+2]<128;
+    let n=forestPx?dens:(open?.012:0);let cnt=Math.floor(n)+(rnd()<n%1?1:0);
+    while(cnt--){const x=-EXT+(i+rnd())*px,z=-EXT+(j+rnd())*px;const y=ground(x,z);if(y<.5)continue;
+      const c=tget(ck(x,z));const conifer=forestPx?rnd()<.45:rnd()<.15;const h=conifer?14+rnd()*12:10+rnd()*9;
+      (conifer?c.a:c.b).push(x,y-.5,z,h,rnd())}}
+  const tmat2=new THREE.MeshLambertMaterial({vertexColors:false});
+  const tmeshes=[];const dm=new THREE.Object3D();
+  const CON=['#1f3a22','#284626','#1a3020','#2f4b2a'],DEC=['#41622b','#4e6d2e','#5b7531','#38582a','#6b7c37','#4a6430'];
+  for(const [key,c] of tchunks){
+    for(const [arr,geo,pal,cn] of [[c.a,coneG,CON,1],[c.b,blobG,DEC,0]]){
+      const cnt=arr.length/5;if(!cnt)continue;
+      const im=new THREE.InstancedMesh(geo,tmat2,cnt);
+      for(let n=0;n<cnt;n++){const x=arr[n*5],y=arr[n*5+1],z=arr[n*5+2],h=arr[n*5+3],r=arr[n*5+4];
+        dm.position.set(x,y,z);dm.rotation.set(0,r*6.28,0);const w=cn?h*.22:h*.42;dm.scale.set(w,h,w);dm.updateMatrix();im.setMatrixAt(n,dm.matrix);
+        col.set(pal[(r*997|0)%pal.length]);col.offsetHSL(0,0,(r-.5)*.06);im.setColorAt(n,col)}
+      im.instanceMatrix.needsUpdate=true;
+      const [cx,cz]=key.split(',').map(Number);im.userData.c=new THREE.Vector3((cx+.5)*CH,0,(cz+.5)*CH);
+      // manual bounding sphere for culling
+      im.frustumCulled=false;scene.add(im);tmeshes.push(im)}
+  }
+  tchunks.clear();
+
+  /* ---------- labels (sprites made lazily, when first needed) ---------- */
+  // type: [tier, group name, dot colour, font px, lift m, max distance m]
+  const LT={town:[0,'By','#fff',64,180,32000],village:[0,'By','#fff',54,140,22000],
+    ref:[1,'Vejnummer','#ffd200',50,25,9000],
+    sight:[1,'Seværdighed','#f07a3a',46,70,8000],church:[1,'Kirke','#f2e6c9',46,70,8000],harbour:[1,'Havn','#5aa9e6',46,50,8000],
+    peak:[1,'Bakke','#c9a27a',46,55,7000],forest:[1,'Skov','#6fbf5a',46,80,9000],water:[1,'Sø','#4fc3d9',44,45,6000],nature:[1,'Kyst og natur','#e6d38a',46,45,8000],
+    hamlet:[2,'Bebyggelse','#c3c9cf',40,45,3500],locality:[2,'Bebyggelse','#c3c9cf',40,45,3500],area:[2,'Område','#9ccf7a',40,45,3000],minor:[2,'Fortidsminde','#b8a6d9',40,40,2500],
+    street:[3,'Vej','#fff',40,10,2200],pin:[0,'Markør','#ff3b30',48,45,60000]};
+  const labels=[];
+  const addLabel=(name,type,x,z,cls)=>{const T=LT[type]||LT.hamlet;const L={name,type,x,z,tier:T[0],far:T[5],lift:T[4],s:null,cls};
+    if(type==='street'&&cls<2)L.far=3500;labels.push(L);return L};
+  for(const [name,type,x,z] of D.p)addLabel(name,type,x,z);
+  for(const [name,cls,x,z] of D.rr||[])addLabel(name,'ref',x,z,cls);
+  for(const [name,cls,x,z] of D.rl||[])addLabel(name,'street',x,z,cls);
+  const makeSprite=L=>{const [tier,,dot,fs]=LT[L.type];const type=L.type,name=L.name;
+    const c=document.createElement('canvas'),ctx=c.getContext('2d');
+    const font=`${tier===0||type==='ref'?700:600} ${type==='street'?'italic ':''}${fs}px Barlow, sans-serif`;ctx.font=font;
+    const hasDot=tier===1&&type!=='ref'||tier===2||type==='pin';const pad=hasDot?fs*1.05:22;
+    const w=Math.ceil(ctx.measureText(name).width+pad+22);c.width=Math.max(w,type==='ref'?fs*1.6:0);c.height=fs+28;const W=c.width;
+    ctx.font=font;ctx.beginPath();ctx.roundRect?ctx.roundRect(0,0,W,c.height,type==='ref'?8:14):ctx.rect(0,0,W,c.height);
+    if(type==='ref'){ctx.fillStyle='#ffd200';ctx.fill();ctx.lineWidth=5;ctx.strokeStyle='#111';ctx.stroke()}
+    else if(type==='pin'){ctx.fillStyle='#ff3b30';ctx.fill()}
+    else{ctx.fillStyle=type==='street'?'rgba(255,255,255,.88)':tier===2?'rgba(14,18,24,.6)':'rgba(14,18,24,.78)';ctx.fill()}
+    if(hasDot&&type!=='pin'){const cy=c.height/2,r=fs*.24;ctx.fillStyle=dot;ctx.beginPath();
+      if(type==='peak'){ctx.moveTo(22,cy-r*1.2);ctx.lineTo(22+r*1.3,cy+r);ctx.lineTo(22-r*1.3,cy+r)}else ctx.arc(22,cy,r,0,7);ctx.fill()}
+    ctx.fillStyle=type==='ref'||type==='street'?'#111':type==='sight'?'#ffd2b5':tier===2?'#dfe4e8':'#fff';ctx.textBaseline='middle';ctx.textAlign=type==='ref'?'center':'left';
+    ctx.fillText(name,type==='ref'?W/2:type==='pin'?22:hasDot?pad-4:22,c.height/2+2);
+    const t=new THREE.CanvasTexture(c);t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,sizeAttenuation:false,depthTest:false,transparent:true,fog:false}));
+    const hh=(tier===0?(type==='town'?.05:type==='pin'?.04:.044):tier===1?(type==='ref'?.038:.036):tier===2?.031:.029)*(MOB?1.15:1);
+    sp.scale.set(hh*W/c.height,hh,1);sp.position.set(L.x,Math.max(ground(L.x,L.z),0)+L.lift,L.z);sp.renderOrder=10+(3-tier);sp.center.set(.5,0);
+    sp.visible=false;scene.add(sp);L.s=sp;L.hh=hh;L.ar=W/c.height};
+  // screen-space declutter: most important and nearest first, no overlaps
+  const pv=new THREE.Vector3();let shown=[];
+  const declutter=()=>{const W=innerWidth,Hh=innerHeight,k5=camera.projectionMatrix.elements[5]*Hh/2,cx=camera.position.x,cz=camera.position.z;
+    const camAgl=camera.position.y-Math.max(ground(cx,cz),0),up=1+Math.max(0,camAgl-300)/1500;
+    for(const L of shown)L.s.visible=false;shown=[];
+    const cand=[];for(const L of labels){if(L.hide||!nameOK(L))continue;const d=Math.hypot(L.x-cx,L.z-cz);
+      const far=L.tier===3?(camAgl>1600?0:L.far*(1+camAgl/1500)):L.far*up;if(d<40||d>far)continue;
+      pv.set(L.x,(L.s?L.s.position.y:Math.max(ground(L.x,L.z),0)+L.lift),L.z).project(camera);if(pv.z>1||Math.abs(pv.x)>1.1||Math.abs(pv.y)>1.1)continue;
+      L.sx=(pv.x+1)/2*W;L.sy=(1-pv.y)/2*Hh;L.d=d;cand.push(L)}
+    cand.sort((a,b)=>a.tier-b.tier||a.d-b.d);const taken=[];let made=0;
+    for(const L of cand){if(!L.s){if(made>40)continue;makeSprite(L);made++}
+      const h=L.hh*k5,w=h*L.ar,r=[L.sx-w/2-4,L.sy-h-4,L.sx+w/2+4,L.sy+2];
+      if(taken.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]))continue;taken.push(r);L.s.visible=true;shown.push(L);if(taken.length>(MOB?34:60))break}};
+  // town names on the minimap
+  {const k2=320/MV[2];MBc.textAlign='center';MBc.lineJoin='round';
+    for(const L of labels){if(L.tier||L.type==='pin')continue;const X=(L.x-MV[0])*k2,Y=(L.z-MV[1])*k2;MBc.fillStyle='#fff';MBc.beginPath();MBc.arc(X,Y,L.type==='town'?4.5:3,0,7);MBc.fill();
+      if(L.type==='town'||(META.mini||['Hasle','Allinge-Sandvig','Gudhjem','Svaneke','Nexø','Aakirkeby','Snogebæk','Østerlars','Klemensker']).includes(L.name)){
+        MBc.font='700 21px Barlow, sans-serif';MBc.strokeStyle='rgba(10,14,20,.85)';MBc.lineWidth=5;const ty=Y+(L.z>0?24:-9),nm=L.name.replace('-Sandvig',''),hw=MBc.measureText(nm).width/2+4,tx=Math.max(hw,Math.min(320-hw,X));MBc.strokeText(nm,tx,ty);MBc.fillText(nm,tx,ty)}}}
+
+  /* ---------- drone ---------- */
+  const drone=new THREE.Group();scene.add(drone);
+  const body=new THREE.Group();drone.add(body);
+  const dk=new THREE.MeshLambertMaterial({color:'#2a2f36'}),lt=new THREE.MeshLambertMaterial({color:'#d9dde2'}),or=new THREE.MeshLambertMaterial({color:'#f07a3a'});
+  body.add(new THREE.Mesh(new THREE.BoxGeometry(.32,.12,.5),lt));
+  const top=new THREE.Mesh(new THREE.BoxGeometry(.22,.06,.34),dk);top.position.y=.08;body.add(top);
+  const camb=new THREE.Mesh(new THREE.SphereGeometry(.06,12,8),dk);camb.position.set(0,-.08,-.24);body.add(camb);
+  const props=[];
+  for(const [sx,sz] of [[1,1],[-1,1],[1,-1],[-1,-1]]){
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(.04,.035,.42),dk);arm.position.set(sx*.2,0,sz*.2);arm.rotation.y=Math.atan2(sx,sz);body.add(arm);
+    const mot=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.07,10),sz<0?or:dk);mot.position.set(sx*.35,.03,sz*.35);body.add(mot);
+    const pr=new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,.005,20),new THREE.MeshBasicMaterial({color:'#cfd6de',transparent:true,opacity:.35,depthWrite:false}));
+    pr.position.set(sx*.35,.075,sz*.35);body.add(pr);props.push(pr);
+    const bl=new THREE.Mesh(new THREE.BoxGeometry(.32,.004,.025),dk);bl.position.copy(pr.position);body.add(bl);props.push(bl)}
+  const led=new THREE.Mesh(new THREE.SphereGeometry(.025,8,6),new THREE.MeshBasicMaterial({color:'#ff3b30'}));led.position.set(0,0,.26);body.add(led);
+  drone.scale.setScalar(2.2);drone.visible=false;
+  // direction marker replaces the drone model: chevron at our position, ground point below, 10 s track ahead
+  const MK=new THREE.Group();scene.add(MK);
+  const chev=new THREE.Shape();chev.moveTo(0,-1.2);chev.lineTo(.9,.8);chev.lineTo(0,.35);chev.lineTo(-.9,.8);chev.closePath();
+  const chevG=new THREE.ShapeGeometry(chev);chevG.rotateX(-Math.PI/2);chevG.rotateY(Math.PI);
+  const mkMat=(c,o=1)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,depthTest:false,side:THREE.DoubleSide,fog:false});
+  const arrow=new THREE.Mesh(chevG,mkMat('#f07a3a'));const arrowEdge=new THREE.Mesh(chevG,mkMat('#ffffff'));arrowEdge.scale.setScalar(1.25);arrowEdge.position.y=-.01;
+  const arrowG=new THREE.Group();arrowG.add(arrowEdge,arrow);arrowG.renderOrder=20;arrow.renderOrder=21;arrowEdge.renderOrder=20;MK.add(arrowG);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.75,1,40).rotateX(-Math.PI/2),mkMat('#f07a3a',.9));ring.renderOrder=19;MK.add(ring);
+  const lnMat=c=>new THREE.LineBasicMaterial({color:c,transparent:true,opacity:.9,depthTest:false,fog:false});
+  const drop=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),lnMat('#ffffff'));drop.renderOrder=18;MK.add(drop);
+  const TN=24,track=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(TN*3),3)),lnMat('#f07a3a'));track.renderOrder=18;track.frustumCulled=false;drop.frustumCulled=false;MK.add(track);
+  const tipG=new THREE.ConeGeometry(.5,1.4,12).rotateX(-Math.PI/2).rotateY(Math.PI);const tip=new THREE.Mesh(tipG,mkMat('#f07a3a'));tip.renderOrder=19;MK.add(tip);
+  const updMarker=()=>{const gy=Math.max(ground(S.pos.x,S.pos.z),0)+.3,dc=camera.position.distanceTo(S.pos),k=Math.max(.9,Math.min(300,dc*.038));
+    arrowG.visible=false;if(cam===3){arrowG.position.set(S.pos.x,gy+.5,S.pos.z);arrowG.scale.setScalar(Math.max(1.5,(S.pos.y-gy)*.05))}else{arrowG.position.copy(S.pos);arrowG.scale.setScalar(k)}
+    {const el=Math.asin(Math.max(-1,Math.min(1,(camera.position.y-arrowG.position.y)/Math.max(.1,camera.position.distanceTo(arrowG.position)))));
+     arrowG.rotation.order='YXZ';arrowG.rotation.set(Math.max(0,Math.min(1.1,1.05-el)),S.yaw,0)}
+    const dg=camera.position.distanceTo(tmpV.set(S.pos.x,gy,S.pos.z));ring.position.set(S.pos.x,gy,S.pos.z);ring.scale.setScalar(Math.max(1.5,dg*.03));
+    const dp=drop.geometry.attributes.position;dp.setXYZ(0,S.pos.x,S.pos.y,S.pos.z);dp.setXYZ(1,S.pos.x,gy,S.pos.z);dp.needsUpdate=true;drop.visible=S.pos.y-gy>3;
+    const hv=Math.hypot(S.vel.x,S.vel.z),tp=track.geometry.attributes.position;track.visible=tip.visible=hv>.8;
+    if(hv>.8){for(let i=0;i<TN;i++){const t=10*i/(TN-1),x=S.pos.x+S.vel.x*t,z=S.pos.z+S.vel.z*t;tp.setXYZ(i,x,Math.max(ground(x,z),0)+.5,z)}tp.needsUpdate=true;
+      const ex=S.pos.x+S.vel.x*10,ez=S.pos.z+S.vel.z*10;tip.position.set(ex,Math.max(ground(ex,ez),0)+.6,ez);tip.rotation.set(0,Math.atan2(-S.vel.x,-S.vel.z),0);tip.scale.setScalar(Math.max(1.5,camera.position.distanceTo(tip.position)*.03))}};
+
+  /* ---------- state & controls ---------- */
+  const S={pos:new THREE.Vector3(),vel:new THREE.Vector3(),yaw:0,pitch:0,roll:0,vy:0};
+  const SPEEDS=[['Rolig',12],['Normal',35],['Sport',90],['Turbo',250]];let spd=1;
+  const CAMS=['Bag','FPV','Høj','Lodret'];let cam=0,camDist=14,altT=null,altHold=0;
+  const place=(x,z,yaw=0,alt=110)=>{S.pos.set(x,ground(x,z)+alt,z);S.vel.set(0,0,0);S.yaw=yaw;camPos.set(x+Math.sin(yaw)*30,S.pos.y+12,z+Math.cos(yaw)*30)};
+  const camPos=new THREE.Vector3();
+  if(META.start)place(...META.start);else place(-10326,-14684+900,0,70); // Bornholm: south of Hammershus, looking north
+  const keys={};addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;keys[e.code]=1;if(e.code==='KeyC')$('bCam').click();if(e.code==='KeyF')$('bSpd').click();if(e.code==='KeyV')$('bRd').click();if(e.code==='KeyM')$('bMk').click();if(e.code==='KeyN')$('bNt').click();if(e.code==='KeyK')$('bMap').click();{const n=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);if(n>=0)setAlt([30,100,300,1000][n])}if(/Arrow|Space/.test(e.code))e.preventDefault()});
+  addEventListener('keyup',e=>keys[e.code]=0);addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+  addEventListener('wheel',e=>{camDist=Math.max(5,Math.min(120,camDist*(e.deltaY>0?1.1:.9)))},{passive:true});
+  $('bCam').onclick=()=>{cam=(cam+1)%CAMS.length;$('vCam').textContent=CAMS[cam]};
+  $('bSpd').onclick=()=>{spd=(spd+1)%SPEEDS.length;$('vSpd').textContent=SPEEDS[spd][0]};
+  // altitude: hold ▲/▼, or tap a height to fly there and hold it over the terrain
+  const altBtns=[...document.querySelectorAll('#alt [data-a]')];
+  const setAlt=v=>{altT=v;altBtns.forEach(b=>b.classList.toggle('on',+b.dataset.a===v))};
+  altBtns.forEach(b=>b.onclick=()=>setAlt(altT===+b.dataset.a?null:+b.dataset.a));
+  for(const [id,dir] of [['aUp',1],['aDn',-1]]){const el=$(id);
+    el.addEventListener('pointerdown',e=>{e.preventDefault();altHold=dir;setAlt(null);el.setPointerCapture(e.pointerId)});
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,()=>{if(altHold===dir)altHold=0})}
+  // road lines draped on the terrain
+  const roadLines=(()=>{const P=[],C=[];const RC=[[1,.82,.2],[1,.93,.75],[1,1,1],null,[.85,.78,.6]];
+    for(const r of roads){const col=RC[r.c];if(!col)continue;const p=r.p;let px=p[0],pz=p[1];
+      for(let i=2;i<p.length;i+=2){const x=p[i],z=p[i+1],n=Math.max(1,Math.ceil(Math.hypot(x-px,z-pz)/35));let ax=px,az=pz;
+        for(let k=1;k<=n;k++){const bx=px+(x-px)*k/n,bz=pz+(z-pz)*k/n;P.push(ax,Math.max(ground(ax,az),0)+1.6,az,bx,Math.max(ground(bx,bz),0)+1.6,bz);C.push(...col,...col);ax=bx;az=bz}
+        px=x;pz=z}}
+    const g2=new THREE.BufferGeometry();g2.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g2.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+    const ls=new THREE.LineSegments(g2,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.85}));scene.add(ls);return ls})();
+  const applyRoads=()=>{roadLines.visible=SET.roads;$('vRd').textContent=SET.roads?'Til':'Fra';for(const L of labels)if(L.type==='street'||L.type==='ref')L.hide=!SET.roads};
+  $('bRd').onclick=()=>{SET.roads=!SET.roads;saveSet();applyRoads()};applyRoads();
+  // MGRS / UTM (WGS84)
+  const mgrs=(lat,lon)=>{const zone=Math.floor((lon+180)/6)+1,a=6378137,f=1/298.257223563,k0=.9996,e2=f*(2-f),ep=e2/(1-e2);
+    const la=lat*Math.PI/180,lo=lon*Math.PI/180,l0=((zone-1)*6-177)*Math.PI/180,sn=Math.sin(la),cs=Math.cos(la),tn=Math.tan(la);
+    const N=a/Math.sqrt(1-e2*sn*sn),T=tn*tn,C=ep*cs*cs,A=cs*(lo-l0);
+    const M=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*la-(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*la)+(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*la)-(35*e2**3/3072)*Math.sin(6*la));
+    const E=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep)*A**5/120)+5e5;
+    const No=k0*(M+N*tn*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep)*A**6/720));
+    const set=(zone-1)%3,col=['ABCDEFGH','JKLMNPQR','STUVWXYZ'][set][Math.floor(E/1e5)-1],row='ABCDEFGHJKLMNPQRSTUV'[(Math.floor(No/1e5)+(zone%2?0:5))%20];
+    const band='CDEFGHJKLMNPQRSTUVWX'[Math.floor((lat+80)/8)],p5=v=>String(Math.floor(v%1e5)).padStart(5,'0').slice(0,SET.prec);
+    return `${zone}${band} ${col}${row} ${p5(E)} ${p5(No)}`};
+  const ll=(x,z)=>[LAT0-z/KY,LON0+x/KX];
+  // where the crosshair meets the ground
+  const aimPt=()=>{camera.getWorldDirection(camF);const o=camera.position;let t=0,st=4,px=o.x,py=o.y,pz=o.z;
+    for(let i=0;i<900&&t<40000;i++){const nt=t+st,x=o.x+camF.x*nt,y=o.y+camF.y*nt,z=o.z+camF.z*nt;
+      if(y<Math.max(ground(x,z),0)){let lo=t,hi=nt;for(let k=0;k<16;k++){const m=(lo+hi)/2;const yy=o.y+camF.y*m;(yy<Math.max(ground(o.x+camF.x*m,o.z+camF.z*m),0))?hi=m:lo=m}
+        return {x:o.x+camF.x*hi,z:o.z+camF.z*hi,d:hi}}t=nt;st=4+t*.015}return null};
+  // markers
+  const pinMat=new THREE.MeshBasicMaterial({color:'#ff3b30'}),pinGeo=new THREE.CylinderGeometry(.6,.6,40,6).translate(0,20,0);
+  let pins=[];try{pins=JSON.parse(localStorage.getItem('bh-pins')||'[]')}catch(e){}
+  const pinLabels=[];
+  const drawPin=p=>{const m=new THREE.Mesh(pinGeo,pinMat);m.position.set(p.x,Math.max(ground(p.x,p.z),0),p.z);scene.add(m);const L=addLabel(p.n,'pin',p.x,p.z);L.mesh=m;pinLabels.push(L)};
+  const savePins=()=>{try{localStorage.setItem('bh-pins',JSON.stringify(pins))}catch(e){}};
+  const pinText=p=>{const [la,lo]=ll(p.x,p.z);return `${p.n}  ${mgrs(la,lo)}  (${la.toFixed(5)}, ${lo.toFixed(5)})`};
+  pins.forEach(drawPin);
+  let toastT;const toast=t=>{const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),3500)};
+  $('bMk').onclick=()=>{const a=aimPt();if(!a){toast('Sigtet rammer ikke jorden');return}
+    const p={n:'P'+(pins.reduce((m,q)=>Math.max(m,+q.n.slice(1)||0),0)+1),x:Math.round(a.x),z:Math.round(a.z)};pins.push(p);savePins();drawPin(p);sesEvt('mark',p);
+    const txt=pinText(p);navigator.clipboard?.writeText(txt).then(()=>toast(txt+' · kopieret'),()=>toast(txt)).catch?.(()=>toast(txt));if(!navigator.clipboard)toast(txt)};
+  const showPins=()=>{const el=$('pins');if(!pins.length){el.innerHTML='';return}
+    el.innerHTML='<p>Markører (tryk for at kopiere)</p>'+pins.map((p,i)=>`<button data-p="${i}"></button>`).join('')+'<button id="pClr">Ryd markører</button>';
+    el.querySelectorAll('[data-p]').forEach(b=>{const p=pins[+b.dataset.p];b.textContent=pinText(p);b.onclick=()=>{navigator.clipboard?.writeText(pinText(p)).then(()=>toast('Kopieret'),()=>{})}});
+    $('pClr').onclick=()=>{for(const L of pinLabels){scene.remove(L.mesh);if(L.s)scene.remove(L.s);labels.splice(labels.indexOf(L),1)}pinLabels.length=0;pins=[];savePins();showPins()}};
+  // bearing from a reference point: true, grid (UTM 33) and magnetic, NATO mils (6400)
+  const bearing=(fx,fz,tx,tz)=>{const tr=(Math.atan2(tx-fx,-(tz-fz))*180/Math.PI+360)%360;const [la,lo]=ll(fx,fz);
+    const conv=Math.atan(Math.tan((lo-15)*Math.PI/180)*Math.sin(la*Math.PI/180))*180/Math.PI;
+    const n=v=>(v%360+360)%360;const grid=n(tr-conv),mag=n(tr-(+SET.decl||0));return {tr,grid,mag,mils:v=>Math.round(v*6400/360)%6400,d:Math.hypot(tx-fx,tz-fz)}};
+  const km=d=>d<1000?Math.round(d)+' m':(d/1000).toFixed(2).replace('.',',')+' km';
+  const brgTxt=(b,from)=>`Mag. ${String(b.mils(b.mag)).padStart(4,'0')} ‰ (${b.mag.toFixed(1).replace('.',',')}°) · kort ${String(b.mils(b.grid)).padStart(4,'0')} ‰ · ${km(b.d)} fra ${from}`;
+  // menu
+  let mapReq=()=>{};
+  const menu=$('menu');$('bMenu').onclick=()=>{const on=menu.classList.toggle('on');$('bMenu').setAttribute('aria-expanded',on)};
+  const NMS={taktisk:'Taktisk',alle:'Alle',fra:'Fra'};
+  const applyNames=()=>{$('vNm').textContent=NMS[SET.names];mapReq()};
+  $('bNm').onclick=()=>{SET.names={taktisk:'alle',alle:'fra',fra:'taktisk'}[SET.names];saveSet();applyNames()};applyNames();
+  const applyNight=()=>{document.body.classList.toggle('nt',SET.night>0);document.body.style.setProperty('--dimv',SET.night===2?.6:.25);$('vNt').textContent=['Fra','Rød','Rød dæmpet'][SET.night]};
+  $('bNt').onclick=()=>{SET.night=(SET.night+1)%3;saveSet();applyNight()};applyNight();
+  const applyPrec=()=>{$('vPr').textContent=SET.prec*2+' cifre'};$('bPr').onclick=()=>{SET.prec=SET.prec===5?4:SET.prec===4?3:5;saveSet();applyPrec();mapReq()};applyPrec();
+  const applyMini=()=>{$('mapbox').hidden=!SET.mini;$('vMini').textContent=SET.mini?'Til':'Fra'};$('bMini').onclick=()=>{SET.mini=!SET.mini;saveSet();applyMini()};applyMini();
+  $('decl').value=SET.decl;$('decl').oninput=e=>{const v=parseFloat(e.target.value.replace(',','.'));if(!isNaN(v)){SET.decl=v;saveSet()}};
+  $('bHelp').onclick=()=>{$('help').hidden=!$('help').hidden};
+  // places dialog
+  const pl=$('places');
+  const order=[...labels].sort((a,b)=>a.tier-b.tier||a.name.localeCompare(b.name,'da'));const oIdx=new Map(order.map((L,i)=>[L,i]));
+  const plist=$('plist'),pq=$('pq');
+  const showList=()=>{const q=pq.value.trim().toLowerCase();const f=$('pf').value;
+    const seen=new Set(),sel=[];for(const L of order){if(sel.length>=150)break;if(q&&!L.name.toLowerCase().includes(q))continue;if(f?LT[L.type][1]!==f:!(q||L.tier<2))continue;
+      const k=L.name+'|'+LT[L.type][1];if(seen.has(k))continue;seen.add(k);sel.push(L)}
+    plist.innerHTML=sel.length?sel.map(L=>`<button data-i="${oIdx.get(L)}"><b></b><small></small></button>`).join(''):'<p>Intet fundet.</p>';
+    [...plist.querySelectorAll('button')].forEach(b=>{const L=order[+b.dataset.i];b.firstChild.textContent=L.name;b.lastChild.textContent=LT[L.type][1];b.lastChild.style.color=LT[L.type][2];
+      b.onclick=()=>{place(L.x,L.z+(L.tier?300:700),0,L.tier?60:120);setAlt(null);pl.classList.remove('on')}})};
+  $('pf').innerHTML='<option value="">Byer og seværdigheder</option>'+[...new Set(Object.values(LT).map(v=>v[1]))].filter(n=>n!=='Markør').map(n=>`<option>${n}</option>`).join('');
+  pq.oninput=showList;$('pf').onchange=showList;showList();
+  $('bPl').onclick=()=>{showPins();pl.classList.add('on');if(!touch)pq.focus()};pl.onclick=e=>{if(e.target===pl)pl.classList.remove('on')};
+  addEventListener('keydown',e=>{if(e.code==='Escape')pl.classList.remove('on')});
+  // minimap tap
+  mini.addEventListener('pointerdown',e=>{const r=mini.getBoundingClientRect();const x=MV[0]+(e.clientX-r.left)/r.width*MV[2],z=MV[1]+(e.clientY-r.top)/r.height*MV[2];place(x,z,S.yaw,150)});
+  // joysticks
+  const J={l:{x:0,y:0},r:{x:0,y:0}};
+  for(const [id,st] of [['jl',J.l],['jr',J.r]]){const el=$(id),knob=el.querySelector('i');let pid=null;
+    const mv=e=>{const r=el.getBoundingClientRect(),R=r.width/2;let dx=(e.clientX-r.left-R)/R,dy=(e.clientY-r.top-R)/R;const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}
+      st.x=dx;st.y=dy;knob.style.transform=`translate(${dx*R*.6}px,${dy*R*.6}px)`};
+    el.addEventListener('pointerdown',e=>{pid=e.pointerId;el.setPointerCapture(pid);mv(e)});
+    el.addEventListener('pointermove',e=>{if(e.pointerId===pid)mv(e)});
+    const up=e=>{if(e.pointerId!==pid)return;pid=null;st.x=st.y=0;knob.style.transform=''};
+    el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+  // pinch zoom on canvas (touch)
+  {let d0=0;const pts=new Map();const cv=$('gl');
+    cv.addEventListener('pointerdown',e=>pts.set(e.pointerId,e));cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);if(pts.size===2){const [a,b]=[...pts.values()];const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(d0)camDist=Math.max(5,Math.min(120,camDist*d0/d));d0=d}});
+    const up=e=>{pts.delete(e.pointerId);d0=0};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up)}
+
+  const ax=(p,n)=>(keys[p]?1:0)-(keys[n]?1:0);
+  const dz=v=>Math.abs(v)<.12?0:v;
+  const lerp=(a,b,t)=>a+(b-a)*t;
+  const fwd=new THREE.Vector3(),right=new THREE.Vector3(),tmpV=new THREE.Vector3(),look=new THREE.Vector3();
+  const near=$('near'),sAgl=$('sAgl'),sSpd=$('sSpd'),sHdg=$('sHdg'),sAsl=$('sAsl'),coord=$('coord');
+  const DIRS=['N','NØ','Ø','SØ','S','SV','V','NV'];
+  let last=performance.now(),hudT=0,inp={p:0,r:0,y:0,t:0};const camF=new THREE.Vector3();
+
+  /* ================= NATO-style 2D map tab ================= */
+  const WG={a:6378137,f:1/298.257223563};WG.e2=WG.f*(2-WG.f);WG.ep=WG.e2/(1-WG.e2);
+  const utmInv=(zone,E,N)=>{const {a,e2,ep}=WG,k0=.9996,e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
+    const mu=N/k0/(a*(1-e2/4-3*e2*e2/64-5*e2**3/256));
+    const p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+    const s=Math.sin(p1),c=Math.cos(p1),t=Math.tan(p1),N1=a/Math.sqrt(1-e2*s*s),T1=t*t,C1=ep*c*c,R1=a*(1-e2)/(1-e2*s*s)**1.5,D=(E-5e5)/(N1*k0);
+    const lat=p1-(N1*t/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*ep)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*ep-3*C1*C1)*D**6/720);
+    const lon=((zone-1)*6-177)*Math.PI/180+(D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-24*C1*C1+8*ep+3*T1*T1)*D**5/120)/c;
+    return [lat*180/Math.PI,lon*180/Math.PI]};
+  const utmFwd=(lat,lon,zone=Math.floor((lon+180)/6)+1)=>{const {a,e2,ep}=WG,k0=.9996;const la=lat*Math.PI/180,lo=lon*Math.PI/180,l0=((zone-1)*6-177)*Math.PI/180,sn=Math.sin(la),cs=Math.cos(la),tn=Math.tan(la);
+    const Nn=a/Math.sqrt(1-e2*sn*sn),T=tn*tn,C=ep*cs*cs,A=cs*(lo-l0);
+    const M=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*la-(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*la)+(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*la)-(35*e2**3/3072)*Math.sin(6*la));
+    return {zone,E:k0*Nn*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep)*A**5/120)+5e5,N:k0*(M+Nn*tn*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep)*A**6/720))}};
+  const toXZ=(lat,lon)=>[(lon-LON0)*KX,-(lat-LAT0)*KY];
+  // parse MGRS, decimal degrees or degrees/minutes/seconds (as the iPhone Compass app shows)
+  const parsePos=str=>{const s=str.trim().toUpperCase().replace(/Ø/g,'E');
+    let m=s.replace(/\s+/g,'').match(/^(\d{1,2})([C-X])([A-Z])([A-Z])(\d*)$/);
+    if(m&&m[5].length%2===0&&m[5].length>=2){const zone=+m[1],h=m[5].length/2,e=+m[5].slice(0,h)*10**(5-h),n=+m[5].slice(h)*10**(5-h);
+      const ci=['ABCDEFGH','JKLMNPQR','STUVWXYZ'][(zone-1)%3].indexOf(m[3]);let ri='ABCDEFGHJKLMNPQRSTUV'.indexOf(m[4]);if(ci<0||ri<0)return null;
+      ri=(ri-(zone%2?0:5)+20)%20;const E=(ci+1)*1e5+e;const bandLat=-80+'CDEFGHJKLMNPQRSTUVWX'.indexOf(m[2])*8+4;const approx=bandLat*110946;
+      let best=0,bd=1e18;for(let k=0;k<5;k++){const N=ri*1e5+n+k*2e6;if(Math.abs(N-approx)<bd){bd=Math.abs(N-approx);best=N}}
+      return utmInv(zone,E,best)}
+    const nums=s.match(/-?\d+(?:[.,]\d+)?/g);if(!nums)return null;const v=nums.map(x=>+x.replace(',','.'));
+    const half=s.search(/[NS]/)>=0&&s.search(/[EW]/)>=0;
+    if(v.length===2)return [v[0],v[1]];
+    if(v.length===4)return [v[0]+v[1]/60,v[2]+v[3]/60];
+    if(v.length===6)return [v[0]+v[1]/60+v[2]/3600,v[3]+v[4]/60+v[5]/3600];
+    return null};
+  const MAP={on:false,cx:0,cz:0,sc:.02,me:null,acc:0,follow:true,sel:null,watch:null};
+  const mapEl=$('map'),mc2=$('mcv'),mg=mc2.getContext('2d');
+  // static layers as Path2D in world metres
+  const P2=(rings)=>{const p=new Path2D();for(const r of rings){for(let i=0;i<r.length;i+=2)i?p.lineTo(r[i],r[i+1]):p.moveTo(r[i],r[i+1]);p.closePath()}return p};
+  const landP=P2(land.flat()),forP=new Path2D(),watP=new Path2D(),bldP=new Path2D(),rdP=[new Path2D(),new Path2D(),new Path2D(),null,new Path2D()];
+  for(const f of forest)forP.addPath(P2(f));for(const w of water)watP.addPath(P2(w));
+  for(const b of bld){const r=b.p;for(let i=0;i<r.length;i+=2)i?bldP.lineTo(r[i],r[i+1]):bldP.moveTo(r[i],r[i+1]);bldP.closePath()}
+  for(const r of roads){const P=rdP[r.c];if(!P)continue;for(let i=0;i<r.p.length;i+=2)i?P.lineTo(r.p[i],r.p[i+1]):P.moveTo(r.p[i],r.p[i+1])}
+  // contours every 20 m from the terrain grid (marching squares)
+  const cont=[new Path2D(),new Path2D()];
+  for(let lv=20;lv<=160;lv+=20){const P=cont[lv%100===0?1:0];
+    for(let j=0;j<RES;j++)for(let i=0;i<RES;i++){const a=HG[j*V+i],b=HG[j*V+i+1],c=HG[(j+1)*V+i+1],d=HG[(j+1)*V+i];
+      const k=(a>lv)|(b>lv)<<1|(c>lv)<<2|(d>lv)<<3;if(k===0||k===15)continue;
+      const x0=-EXT+i*CELL,z0=-EXT+j*CELL,ip=(p,q)=>(lv-p)/(q-p);
+      const e=[[x0+ip(a,b)*CELL,z0],[x0+CELL,z0+ip(b,c)*CELL],[x0+ip(d,c)*CELL,z0+CELL],[x0,z0+ip(a,d)*CELL]];
+      const segs={1:[[3,0]],2:[[0,1]],3:[[3,1]],4:[[1,2]],5:[[3,0],[1,2]],6:[[0,2]],7:[[3,2]],8:[[2,3]],9:[[0,2]],10:[[0,1],[2,3]],11:[[1,2]],12:[[1,3]],13:[[0,1]],14:[[0,3]]}[k];
+      for(const [u,w] of segs){P.moveTo(...e[u]);P.lineTo(...e[w])}}}
+  let mapDirty=true;const req=()=>{mapDirty=true};mapReq=req;
+  const drawMap=()=>{mapDirty=false;const dpr=Math.min(devicePixelRatio,2),W=mc2.clientWidth,H=mc2.clientHeight;
+    if(mc2.width!==Math.round(W*dpr)){mc2.width=Math.round(W*dpr);mc2.height=Math.round(H*dpr)}
+    renderMap(mc2,mg,W,H,MAP.cx,MAP.cz,MAP.sc,dpr,null)};
+  const renderMap=(C,g,W,H,cx,cz,sc,dpr,rep)=>{g.setTransform(1,0,0,1,0,0);g.fillStyle='#bfe0f2';g.fillRect(0,0,C.width,C.height);
+    g.setTransform(dpr*sc,0,0,dpr*sc,dpr*(W/2-cx*sc),dpr*(H/2-cz*sc));const lw=px=>px/sc;
+    g.fillStyle='#fbf8ee';g.fill(landP,'evenodd');g.strokeStyle='#2f7fbf';g.lineWidth=lw(1.4);g.stroke(landP);
+    g.fillStyle='#cfe8b8';g.fill(forP,'evenodd');g.fillStyle='#9fd0ef';g.fill(watP,'evenodd');g.strokeStyle='#2f7fbf';g.lineWidth=lw(.8);g.stroke(watP);
+    g.strokeStyle='#b07a3c';g.globalAlpha=.75;g.lineWidth=lw(.7);g.stroke(cont[0]);g.lineWidth=lw(1.5);g.stroke(cont[1]);g.globalAlpha=1;
+    g.lineCap='round';g.lineJoin='round';
+    if(sc>.08){g.strokeStyle='#555';g.lineWidth=lw(sc>.5?1.2:.8);g.stroke(rdP[2])}
+    g.strokeStyle='#7a6a4a';g.setLineDash([lw(4),lw(3)]);g.lineWidth=lw(1);if(sc>.25)g.stroke(rdP[4]);g.setLineDash([]);
+    for(const [i,c1,c2,w] of [[1,'#333','#ffd35a',3],[0,'#333','#e2463c',4]]){g.strokeStyle=c1;g.lineWidth=Math.max(lw(w+2),w*.0+ (i?8:10));g.lineWidth=lw(w+2);g.stroke(rdP[i]);g.strokeStyle=c2;g.lineWidth=lw(w);g.stroke(rdP[i])}
+    if(sc>.15){g.fillStyle='#2b2b2b';g.fill(bldP)}
+    // MGRS grid
+    g.setTransform(dpr,0,0,dpr,0,0);
+    const w2x=(x,z)=>[W/2+(x-cx)*sc,H/2+(z-cz)*sc];
+    const [la0,lo0]=ll(cx-W/2/sc,cz+H/2/sc),[la1,lo1]=ll(cx+W/2/sc,cz-H/2/sc);
+    const u0=utmFwd(la0,lo0,33),u1=utmFwd(la1,lo1,33),u2=utmFwd(la0,lo1,33),u3=utmFwd(la1,lo0,33);
+    const Emin=Math.min(u0.E,u3.E),Emax=Math.max(u1.E,u2.E),Nmin=Math.min(u0.N,u2.N),Nmax=Math.max(u1.N,u3.N);
+    const step=1000*sc<22?10000:100*sc>45?100:1000;
+    g.strokeStyle='rgba(20,60,140,.7)';g.fillStyle='#143c8c';g.font='600 12px Barlow, sans-serif';g.lineWidth=1;
+    const lab=[];
+    for(let E=Math.ceil(Emin/step)*step;E<=Emax;E+=step){const strong=E%(step*10)===0;g.lineWidth=strong?1.6:.8;g.beginPath();
+      const p0=w2x(...toXZ(...utmInv(33,E,Nmin))),p1=w2x(...toXZ(...utmInv(33,E,Nmax)));g.moveTo(...p0);g.lineTo(...p1);g.stroke();
+      const t=(H*0+4-p0[1])/(p1[1]-p0[1]);const xa=p0[0]+(p1[0]-p0[0])*t;lab.push([String(Math.floor(E/(step===100?100:1000))%(step===100?1000:100)).padStart(step===100?3:2,'0'),xa,16,'c'])}
+    for(let N=Math.ceil(Nmin/step)*step;N<=Nmax;N+=step){const strong=N%(step*10)===0;g.lineWidth=strong?1.6:.8;g.beginPath();
+      const p0=w2x(...toXZ(...utmInv(33,Emin,N))),p1=w2x(...toXZ(...utmInv(33,Emax,N)));g.moveTo(...p0);g.lineTo(...p1);g.stroke();
+      const t=(4-p0[0])/(p1[0]-p0[0]);lab.push([String(Math.floor(N/(step===100?100:1000))%(step===100?1000:100)).padStart(step===100?3:2,'0'),6,p0[1]+(p1[1]-p0[1])*t-4,'l'])}
+    for(const [t,x,y,al] of lab){g.textAlign=al==='c'?'center':'left';g.lineWidth=3;g.strokeStyle='rgba(255,255,255,.9)';g.strokeText(t,x,y);g.fillStyle='#143c8c';g.fillText(t,x,y)}
+    // names
+    const taken=[];const put=(L,font,col)=>{const [x,y]=w2x(L.x,L.z);if(x<-50||y<-20||x>W+50||y>H+20)return;g.font=font;const tw=g.measureText(L.name).width;
+      const r=[x-tw/2-3,y-14,x+tw/2+3,y+4];if(taken.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]))return;taken.push(r);
+      g.textAlign='center';g.lineWidth=3.5;g.strokeStyle='rgba(255,255,255,.92)';g.strokeText(L.name,x,y);g.fillStyle=col;g.fillText(L.name,x,y)};
+    for(const L of labels){if(L.tier===0&&L.type!=='pin'&&nameOK(L))put(L,`700 ${L.type==='town'?17:14}px Barlow, sans-serif`,'#111')}
+    if(sc>.04)for(const L of labels){if(L.tier===1&&L.type!=='ref'&&nameOK(L))put(L,'italic 600 12px Barlow, sans-serif',L.type==='water'||L.type==='harbour'?'#1d5f9e':L.type==='forest'?'#2f6b22':'#5a3d1e')}
+    if(sc>.6)for(const L of labels){if(L.type==='street'&&nameOK(L))put(L,'500 11px Barlow, sans-serif','#333')}
+    if(sc>.08)for(const L of labels){if(L.tier===2&&nameOK(L))put(L,'500 11px Barlow, sans-serif','#444')}
+    // markers (red diamond), drone (orange), me (blue, APP-6 friendly frame)
+    for(const p of pins){const [x,y]=w2x(p.x,p.z);g.fillStyle='#e0302a';g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(x,y-8);g.lineTo(x+8,y);g.lineTo(x,y+8);g.lineTo(x-8,y);g.closePath();g.fill();g.stroke();
+      g.font='700 12px Barlow, sans-serif';g.textAlign='left';g.fillStyle='#e0302a';g.fillText(p.n,x+10,y+4)}
+    if(!rep){const [x,y]=w2x(S.pos.x,S.pos.z);g.save();g.translate(x,y);g.rotate(-S.yaw);g.fillStyle='#f07a3a';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(0,-11);g.lineTo(7,8);g.lineTo(0,4);g.lineTo(-7,8);g.closePath();g.fill();g.stroke();g.restore()}
+    if(MAP.me&&!rep){const [x,y]=w2x(MAP.me[0],MAP.me[1]);g.fillStyle='rgba(30,110,230,.15)';g.strokeStyle='rgba(30,110,230,.6)';g.lineWidth=1;g.beginPath();g.arc(x,y,Math.max(8,MAP.acc*sc),0,7);g.fill();g.stroke();
+      g.fillStyle='#80c0ff';g.strokeStyle='#0b2a66';g.lineWidth=2;g.fillRect(x-13,y-9,26,18);g.strokeRect(x-13,y-9,26,18);g.beginPath();g.arc(x,y,3,0,7);g.fillStyle='#0b2a66';g.fill()}
+    if(MAP.sel&&!rep){const [x,y]=w2x(MAP.sel[0],MAP.sel[1]);g.strokeStyle='#111';g.lineWidth=2;g.beginPath();g.moveTo(x-12,y);g.lineTo(x+12,y);g.moveTo(x,y-12);g.lineTo(x,y+12);g.stroke();g.beginPath();g.arc(x,y,7,0,7);g.stroke()}
+    drawSession(g,w2x,rep||null,!!rep);if(!rep){drawTools(g,w2x);drawGroup(g,w2x)}
+    // scale bar + north
+    const nice=[50,100,200,500,1000,2000,5000,10000];const m=nice.find(v=>v*sc>80)||10000;g.fillStyle='#111';g.fillRect(14,H-26,m*sc,4);g.font='600 12px Barlow, sans-serif';g.textAlign='left';
+    g.lineWidth=3;g.strokeStyle='#fff';const st=m>=1000?m/1000+' km':m+' m';g.strokeText(st,14,H-32);g.fillText(st,14,H-32);
+    g.textAlign='center';g.font='700 13px Barlow, sans-serif';g.strokeText('N ↑',W-26,H-30);g.fillText('N ↑',W-26,H-30);
+    // 100 km square id
+    if(!rep){const [cla,clo]=ll(cx,cz);$('mctr').textContent=mgrs(cla,clo)}};
+  const fmt=(x,z)=>{const [la,lo]=ll(x,z);return `${mgrs(la,lo)} · ${la.toFixed(5)}, ${lo.toFixed(5)}`};
+  const setInfo=()=>{const me=MAP.me?`<b>Din position</b> <span id="mi1"></span>`:'<b>Ingen position endnu.</b> Tryk "Min position".';
+    $('minfo').innerHTML=me+(MAP.sel?`<br><b>Valgt punkt</b> <span id="mi2"></span>`:'');
+    if(MAP.me)$('mi1').textContent=fmt(...MAP.me)+(MAP.acc?` · ±${Math.round(MAP.acc)} m`:' · indtastet');
+    if(MAP.sel)$('mi2').textContent=fmt(...MAP.sel)+(MAP.me?' · '+brgTxt(bearing(MAP.me[0],MAP.me[1],MAP.sel[0],MAP.sel[1]),'dig'):'');
+    $('mFly').hidden=!(MAP.sel||MAP.me)};
+  const setMe=(la,lo,acc)=>{const [x,z]=toXZ(la,lo);MAP.me=[x,z];MAP.acc=acc;sesPos('me',($('sName').value.trim()||'Mig'),x,z,Date.now(),acc);if(Math.abs(x)>EXT||Math.abs(z)>EXT)toast('Positionen ligger uden for kortet over '+META.name);
+    if(MAP.follow){MAP.cx=x;MAP.cz=z;if(MAP.sc<.3)MAP.sc=.5}setInfo();req()};
+  $('bMap').onclick=()=>{MAP.on=true;mapEl.classList.add('on');if(!MAP.me&&!MAP.sel){MAP.cx=S.pos.x;MAP.cz=S.pos.z;MAP.sc=.25}setInfo();req()};
+  $('mBack').onclick=()=>{MAP.on=false;mapEl.classList.remove('on')};
+  $('mGps').onclick=()=>{MAP.follow=true;$('mFol').classList.add('on');
+    if(!navigator.geolocation){gpsFail();return}
+    try{if(MAP.watch!==null)navigator.geolocation.clearWatch(MAP.watch);
+      MAP.watch=navigator.geolocation.watchPosition(p=>setMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy),gpsFail,{enableHighAccuracy:true,maximumAge:2000,timeout:15000})}catch(e){gpsFail()}};
+  const gpsFail=()=>{MAP.watch=null;$('mdlg').classList.add('on');$('mdmsg').textContent='GPS er spærret, når kortet kører inde i Claude. Skriv din position i stedet, fx fra iPhones Kompas-app (koordinaterne står nederst) eller fra Kort-appen.'};
+  $('mIn').onclick=()=>{$('mdlg').classList.add('on');$('mdmsg').textContent='Skriv en position som MGRS, decimalgrader eller grader/minutter/sekunder.';setTimeout(()=>$('mpos').focus(),50)};
+  $('mdOk').onclick=()=>{const r=parsePos($('mpos').value);if(!r||Math.abs(r[0])>90||Math.abs(r[1])>180){$('mdmsg').textContent='Kunne ikke læse positionen. Eksempler: 33U VB 80814 05888 · 55.0993, 14.6993 · 55°5′57″ N 14°41′57″ Ø';return}
+    if(MAP.watch!==null){navigator.geolocation.clearWatch(MAP.watch);MAP.watch=null}MAP.follow=true;setMe(r[0],r[1],0);$('mdlg').classList.remove('on')};
+  $('mdNo').onclick=()=>$('mdlg').classList.remove('on');
+  $('mFol').onclick=()=>{MAP.follow=!MAP.follow;$('mFol').classList.toggle('on',MAP.follow);if(MAP.follow&&MAP.me){MAP.cx=MAP.me[0];MAP.cz=MAP.me[1];req()}};
+  $('mFly').onclick=()=>{const t=MAP.sel||MAP.me;if(!t)return;place(t[0],t[1]+250,0,80);MAP.on=false;mapEl.classList.remove('on')};
+  $('mPin').onclick=()=>{const t=MAP.sel||MAP.me;if(!t)return;const p={n:'P'+(pins.reduce((m,q)=>Math.max(m,+q.n.slice(1)||0),0)+1),x:Math.round(t[0]),z:Math.round(t[1])};pins.push(p);savePins();drawPin(p);sesEvt('mark',p);
+    const txt=pinText(p);navigator.clipboard?.writeText(txt).then(()=>toast(txt+' · kopieret'),()=>toast(txt));req()};
+  // pan / pinch / wheel / tap
+  {const pts=new Map();let d0=0,moved=0,sx=0,sy=0;
+    mc2.addEventListener('pointerdown',e=>{mc2.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;sx=e.clientX;sy=e.clientY;d0=0});
+    mc2.addEventListener('pointermove',e=>{const pr=pts.get(e.pointerId);if(!pr)return;
+      if(pts.size===1){MAP.cx-=(e.clientX-pr[0])/MAP.sc;MAP.cz-=(e.clientY-pr[1])/MAP.sc;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6){moved=1;if(MAP.follow){MAP.follow=false;$('mFol').classList.remove('on')}}}
+      pts.set(e.pointerId,[e.clientX,e.clientY]);
+      if(pts.size===2){moved=1;const [a,b]=[...pts.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0)MAP.sc=Math.max(.004,Math.min(8,MAP.sc*d/d0));d0=d}req()});
+    const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);d0=0;
+      if(!moved&&pts.size===0){const r=mc2.getBoundingClientRect();const pt=[MAP.cx+(e.clientX-r.left-r.width/2)/MAP.sc,MAP.cz+(e.clientY-r.top-r.height/2)/MAP.sc];if(MAP.mode){toolTap(pt);return}MAP.sel=pt;setInfo();req()}};
+    mc2.addEventListener('pointerup',up);mc2.addEventListener('pointercancel',up);
+    mc2.addEventListener('wheel',e=>{e.preventDefault();MAP.sc=Math.max(.004,Math.min(8,MAP.sc*(e.deltaY>0?.85:1.18)));req()},{passive:false});
+    $('mZi').onclick=()=>{MAP.sc=Math.min(8,MAP.sc*1.6);req()};$('mZo').onclick=()=>{MAP.sc=Math.max(.004,MAP.sc/1.6);req()}}
+
+  /* ---- map tools: measure and line of sight ---- */
+  const forestAt=(x,z)=>{const i=mask(x,z);return i&&M[i+1]>128};
+  const sampleLine=(pts,N)=>{const seg=[0];for(let i=1;i<pts.length;i++)seg.push(seg[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+    const tot=seg[seg.length-1],out=[];for(let k=0;k<=N;k++){const d=tot*k/N;let i=1;while(i<seg.length-1&&seg[i]<d)i++;const f=(d-seg[i-1])/Math.max(1e-6,seg[i]-seg[i-1]);
+      const x=pts[i-1][0]+(pts[i][0]-pts[i-1][0])*f,z=pts[i-1][1]+(pts[i][1]-pts[i-1][1])*f;out.push({d,x,z,h:Math.max(ground(x,z),0),f:forestAt(x,z)})}return {tot,s:out}};
+  const EYE=1.8,TREE=15,KR=6371000*4/3;
+  const losCalc=(A,B)=>{const {tot,s}=sampleLine([A,B],320);const hA=s[0].h+EYE,hB=s[s.length-1].h+EYE;let block=null,maxA=-1e9;
+    for(const p of s){p.bulge=p.d*(tot-p.d)/(2*KR);const ob=p.h+(p.f&&p.d>25&&tot-p.d>25?TREE:0)+p.bulge;p.ob=ob;
+      if(p.d>0){const ang=(p.h+p.bulge-hA)/p.d;p.vis=ang>=maxA-1e-9;maxA=Math.max(maxA,(ob-hA)/p.d)}else p.vis=true;
+      const line=hA+(hB-hA)*(p.d/Math.max(tot,1));if(!block&&p.d>25&&tot-p.d>25&&ob>line)block=p}
+    return {tot,s,hA,hB,block}};
+  const drawProf=(s,tot,los)=>{const c=$('mprof'),g=c.getContext('2d'),dpr=Math.min(devicePixelRatio,2),W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);
+    let lo=Math.min(...s.map(p=>p.h)),hi=Math.max(...s.map(p=>p.h+(p.f?TREE:0)));if(los)hi=Math.max(hi,los.hA,los.hB);lo=Math.floor(lo/10)*10;hi=Math.max(lo+20,Math.ceil(hi/10)*10+5);
+    const X=d=>30+(W-36)*d/Math.max(tot,1),Y=h=>H-14-(H-22)*(h-lo)/(hi-lo);
+    g.fillStyle='#e9dcc4';g.beginPath();g.moveTo(X(0),Y(lo));for(const p of s)g.lineTo(X(p.d),Y(p.h));g.lineTo(X(tot),Y(lo));g.fill();
+    g.strokeStyle='#8a6b3d';g.lineWidth=1.5;g.beginPath();s.forEach((p,i)=>i?g.lineTo(X(p.d),Y(p.h)):g.moveTo(X(p.d),Y(p.h)));g.stroke();
+    g.fillStyle='rgba(60,140,60,.55)';for(let i=1;i<s.length;i++)if(s[i].f){const x0=X(s[i-1].d),x1=X(s[i].d);g.fillRect(x0,Y(s[i].h+TREE),x1-x0+.5,Y(s[i].h)-Y(s[i].h+TREE))}
+    if(los){g.strokeStyle=los.block?'#c0261d':'#1a7f2e';g.lineWidth=2;g.setLineDash([5,3]);g.beginPath();g.moveTo(X(0),Y(los.hA));g.lineTo(X(tot),Y(los.hB));g.stroke();g.setLineDash([]);
+      if(los.block){g.fillStyle='#c0261d';g.beginPath();g.arc(X(los.block.d),Y(los.block.ob),4,0,7);g.fill()}}
+    g.fillStyle='#333';g.font='11px Barlow, sans-serif';g.textAlign='left';g.fillText(hi+' m',2,10);g.fillText(lo+' m',2,H-14);g.textAlign='right';g.fillText(km(tot),W-4,H-2)};
+  MAP.mode=null;MAP.pts=[];
+  const toolUI=()=>{$('mMeas').classList.toggle('on',MAP.mode==='meas');$('mGrid').classList.toggle('on',MAP.mode==='grid');$('mUndo').hidden=$('mClr').hidden=MAP.mode==='grid';$('mprof').style.display=MAP.mode==='grid'?'none':'';$('mLos').classList.toggle('on',MAP.mode==='los');$('mtool').hidden=!MAP.mode;
+    const t=$('mtxt');const pts=MAP.pts;
+    if(MAP.mode==='grid'){t.innerHTML=`<b>Markér grids</b> · ${SET.gsz>=1000?'1 km':'100 m'}-kvadrater<br><small>Tryk på et kvadrat for at markere det, tryk igen for at fjerne det. Størrelse og varselsafstand vælges under Session.</small>`;$('mprof').hidden=true;return}
+    if(MAP.mode==='meas'){
+      if(pts.length<2){t.innerHTML='<small>Tryk punkter på kortet for at måle en rute.</small>';$('mprof').hidden=true;return}
+      $('mprof').hidden=false;const {tot,s}=sampleLine(pts,240);let up=0,dn=0;for(let i=1;i<s.length;i++){const dh=s[i].h-s[i-1].h;dh>0?up+=dh:dn-=dh}
+      const mins=Math.round(tot/1000/4*60+up/10);const legs=[];for(let i=1;i<pts.length&&i<9;i++){const b=bearing(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]);legs.push(`${i}→${i+1}: ${String(b.mils(b.mag)).padStart(4,'0')} ‰ mag. · ${km(b.d)}`)}
+      t.innerHTML=`<b>${km(tot)}</b> · stigning ${Math.round(up)} m · fald ${Math.round(dn)} m · ca. ${Math.floor(mins/60)} t ${mins%60} min til fods<small></small>`;t.querySelector('small').textContent=legs.join('  ·  ')+(pts.length>9?'  …':'')+'  (4 km/t + 1 min pr. 10 m stigning)';
+      drawProf(s,tot,null)}
+    else if(MAP.mode==='los'){
+      if(pts.length<2){t.innerHTML=`<small>${pts.length?'Tryk på målet (B).':MAP.me?'Tryk på målet. Observatøren er din position.':'Tryk på observatøren (A), derefter målet (B).'}</small>`;$('mprof').hidden=true;return}
+      $('mprof').hidden=false;const L=losCalc(pts[0],pts[1]);MAP.losR=L;const b=bearing(pts[0][0],pts[0][1],pts[1][0],pts[1][1]);
+      t.innerHTML=(L.block?`<span class="no">Ingen fri sigt</span> · blokeret ${km(L.block.d)} fra A af ${L.block.f?'skov':'terræn'}`:'<span class="ok">Fri sigt</span> fra A til B')+`<small></small>`;
+      t.querySelector('small').textContent=`${String(b.mils(b.mag)).padStart(4,'0')} ‰ mag. · ${km(b.d)} · øjenhøjde ${String(EYE).replace('.',',')} m i begge ender, skov regnet som ${TREE} m. Grøn linje på kortet: jord du kan se fra A.`;
+      drawProf(L.s,L.tot,L)}};
+  const setMode=m=>{MAP.mode=MAP.mode===m?null:m;MAP.pts=[];MAP.losR=null;if(MAP.mode==='los'&&MAP.me)MAP.pts=[[...MAP.me]];toolUI();req()};
+  $('mMeas').onclick=()=>setMode('meas');$('mGrid').onclick=()=>setMode('grid');$('mLos').onclick=()=>setMode('los');
+  $('mUndo').onclick=()=>{MAP.pts.pop();MAP.losR=null;toolUI();req()};$('mClr').onclick=()=>{MAP.pts=[];MAP.losR=null;if(MAP.mode==='los'&&MAP.me)MAP.pts=[[...MAP.me]];toolUI();req()};
+  const toolTap=pt=>{if(MAP.mode==='grid'){toggleGrid(pt);return}if(MAP.mode==='meas'){MAP.pts.push(pt)}else{if(MAP.pts.length>=2)MAP.pts=MAP.me?[[...MAP.me]]:[];MAP.pts.push(pt);MAP.losR=null}toolUI();req()};
+  const drawTools=(g,w2x)=>{if(!MAP.mode||!MAP.pts.length)return;const P=MAP.pts.map(p=>w2x(p[0],p[1]));
+    if(MAP.mode==='los'&&MAP.losR){const s=MAP.losR.s;g.lineWidth=5;for(let i=1;i<s.length;i++){g.strokeStyle=s[i].vis?'#1a9f3a':'#d0342b';g.beginPath();g.moveTo(...w2x(s[i-1].x,s[i-1].z));g.lineTo(...w2x(s[i].x,s[i].z));g.stroke()}
+      if(MAP.losR.block){const [x,y]=w2x(MAP.losR.block.x,MAP.losR.block.z);g.fillStyle='#d0342b';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(x,y,6,0,7);g.fill();g.stroke()}}
+    else if(P.length>1){g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();P.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke();g.strokeStyle='#111';g.lineWidth=2.5;g.setLineDash([8,5]);g.stroke();g.setLineDash([])}
+    P.forEach((p,i)=>{g.fillStyle='#111';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(p[0],p[1],8,0,7);g.fill();g.stroke();g.fillStyle='#fff';g.font='700 11px Barlow, sans-serif';g.textAlign='center';g.fillText(MAP.mode==='los'?(i?'B':'A'):i+1,p[0],p[1]+4)})};
+  addEventListener('resize',req);
+  /* ================= group layer (demo or Meshtastic via MQTT) ================= */
+  const GRP=new Map();let grpSrc='ingen',mq=null,demoOn=false,demo=[];
+  const STALE=300,OLD=120; // seconds
+  const grpLine=new THREE.LineBasicMaterial({color:'#3b8cff',transparent:true,opacity:.95,depthTest:false,fog:false});
+  const mkGrpSprite=()=>{const c=document.createElement('canvas');c.width=360;c.height=120;const t=new THREE.CanvasTexture(c);t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,sizeAttenuation:false,depthTest:false,transparent:true,fog:false}));sp.center.set(.5,0);sp.renderOrder=30;sp.scale.set(.18,.06,1);scene.add(sp);return {sp,c,t}};
+  const ageS=m=>Math.max(0,(Date.now()-m.t)/1000);
+  const ageTxt=s=>s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':Math.round(s/3600)+' t';
+  const stCol=m=>{const a=ageS(m);return a>STALE?'#8a9099':a>OLD?'#e0a020':'#3b8cff'};
+  const drawGrpSprite=m=>{const {c,t}=m.g,g=c.getContext('2d'),col=stCol(m);g.clearRect(0,0,360,120);
+    g.fillStyle='rgba(14,18,24,.82)';g.beginPath();g.roundRect?g.roundRect(0,0,360,84,16):g.rect(0,0,360,84);g.fill();
+    g.fillStyle=col==='#3b8cff'?'#80c0ff':col;g.strokeStyle='#0b2a66';g.lineWidth=5;g.fillRect(14,18,66,46);g.strokeRect(14,18,66,46); // APP-6 friendly frame
+    g.font='700 34px Barlow, sans-serif';g.fillStyle='#fff';g.textBaseline='middle';g.fillText(m.name.slice(0,12),94,32);
+    g.font='600 26px Barlow, sans-serif';g.fillStyle=col==='#3b8cff'?'#b9d7ff':col;g.fillText(ageTxt(ageS(m))+' siden',94,64);
+    g.fillStyle='rgba(14,18,24,.82)';g.beginPath();g.moveTo(170,84);g.lineTo(190,84);g.lineTo(180,104);g.fill();t.needsUpdate=true};
+  const addPos=(id,lat,lon,t=Date.now(),name)=>{if(!isFinite(lat)||!isFinite(lon)||(lat===0&&lon===0))return;const [x,z]=toXZ(lat,lon);let m=GRP.get(id);
+    if(!m){m={id,name:name||id,pts:[],t,g:mkGrpSprite()};
+      m.line=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(120*3),3)),grpLine);m.line.frustumCulled=false;m.line.renderOrder=29;scene.add(m.line);
+      m.pole=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(6),3)),grpLine);m.pole.frustumCulled=false;scene.add(m.pole);GRP.set(id,m)}
+    if(name)m.name=name;m.t=t;m.stale=false;m.pts.push([x,z,t]);if(m.pts.length>120)m.pts.shift();m.dirty=true;if(id!==myHex)sesPos(id,m.name,x,z,t,m.acc||0);req();grpUI()};
+  const nameOf=(id,name)=>{const m=GRP.get(id);if(m&&name){m.name=name;m.dirty=true;grpUI()}else if(name)pendingNames[id]=name};const pendingNames={};
+  const updGrp3D=()=>{for(const m of GRP.values()){const [x,z]=m.pts[m.pts.length-1],gy=Math.max(ground(x,z),0);
+    m.g.sp.position.set(x,gy+6,z);const k=MOB?1.25:1;m.g.sp.scale.set(.18*k,.06*k,1);
+    const pp=m.pole.geometry.attributes.position;pp.setXYZ(0,x,gy,z);pp.setXYZ(1,x,gy+6,z);pp.needsUpdate=true;
+    const lp=m.line.geometry.attributes.position;m.pts.forEach((p,i)=>lp.setXYZ(i,p[0],Math.max(ground(p[0],p[1]),0)+2,p[1]));m.line.geometry.setDrawRange(0,m.pts.length);lp.needsUpdate=true;
+    if(m.dirty){drawGrpSprite(m);m.dirty=false}}};
+  let grpT=0;
+  const grpTick=dt=>{
+    if(demoOn)for(const d of demo){d.s+=d.v*dt*d.dir;if(d.s>d.L){d.s=d.L;d.dir=-1}if(d.s<0){d.s=0;d.dir=1}d.next-=dt;
+      if(d.next<=0){d.next=3+Math.random()*2;let i=1;while(i<d.cum.length-1&&d.cum[i]<d.s)i++;const f=(d.s-d.cum[i-1])/Math.max(1e-6,d.cum[i]-d.cum[i-1]);
+        const x=d.p[i-1][0]+(d.p[i][0]-d.p[i-1][0])*f+(Math.random()-.5)*6,z=d.p[i-1][1]+(d.p[i][1]-d.p[i-1][1])*f+(Math.random()-.5)*6;const [la,lo]=ll(x,z);addPos(d.id,la,lo,Date.now(),d.name)}}
+    grpT-=dt;if(grpT<=0){grpT=2;for(const m of GRP.values()){m.dirty=true;const a=ageS(m);if(a>STALE&&!m.stale){m.stale=true;toast(`${m.name} har ikke sendt position i ${ageTxt(a)}`);sesLog('stale',`${m.name} har ikke sendt position i ${ageTxt(a)}`,{who:m.name})}}if(GRP.size){grpUI();req()}}
+    if(GRP.size)updGrp3D()};
+  // demo: four people walking along roads and tracks around Almindingen (5x time)
+  const startDemo=()=>{stopDemo();const C=META.demo||[931,2464],cand=[];
+    for(const r of roads){const p=[];for(let i=0;i<r.p.length;i+=2)p.push([r.p[i],r.p[i+1]]);if(p.length<2)continue;
+      const dc=Math.hypot(p[0][0]-C[0],p[0][1]-C[1]);if(dc>1500)continue;const cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));if(cum[cum.length-1]<400)continue;cand.push({p,cum,L:Math.min(cum[cum.length-1],1500),dc})}
+    cand.sort((a,b)=>a.dc-b.dc);demo=cand.slice(0,4).map((c,i)=>({...c,id:'demo-'+(i+1),name:'Alfa-'+(i+1),s:Math.random()*c.L,v:7+Math.random()*1.5,dir:1,next:Math.random()*2}));
+    demoOn=true;grpSrc='demo';grpUI();toast('Demo-gruppe startet (5× tid)')};
+  const stopDemo=()=>{demoOn=false;for(const d of demo)removeM(d.id);demo=[];if(grpSrc==='demo')grpSrc='ingen';grpUI()};
+  const removeM=id=>{const m=GRP.get(id);if(!m)return;scene.remove(m.g.sp,m.line,m.pole);GRP.delete(id);req()};
+  /* ---- share my own phone position (needs the page on your own https address and an MQTT server) ---- */
+  const CFG=window.BH_CFG||{};
+  const myId=(()=>{let v=localStorage.getItem('bh-myid');if(!v){v=String(crypto.getRandomValues(new Uint32Array(1))[0]>>>0);try{localStorage.setItem('bh-myid',v)}catch(e){}}return +v})();
+  const myHex='!'+myId.toString(16).padStart(8,'0');
+  let gKey=null,shareW=null,lastFix=null,lastSent=0,lastSentXZ=null,wake=null,badKey=0;
+  const b64=u=>btoa(String.fromCharCode(...u)),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const deriveKey=async pass=>{if(!pass)return null;const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('bornholm-recon-v1'),iterations:150000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])};
+  const seal=async obj=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},gKey,new TextEncoder().encode(JSON.stringify(obj))));
+    const o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return {v:1,enc:b64(o)}};
+  const unseal=async j=>{const a=unb64(j.enc);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},gKey,a.slice(12))))};
+  const pubTopic=()=>($('gTopic').value.trim()||'msh/EU_868/2/json/#').replace(/#$/,'').replace(/\/?$/,'/')+'phone/'+myHex;
+  const shStatus=t=>{$('sStat').textContent=t};
+  const sendFix=async(force)=>{if(!lastFix||!mq||!mq.connected)return;const now=Date.now(),[x,z]=toXZ(lastFix.lat,lastFix.lon);
+    const moved=lastSentXZ?Math.hypot(x-lastSentXZ[0],z-lastSentXZ[1]):1e9;
+    if(!force&&!((now-lastSent>=20000&&moved>=10)||now-lastSent>=60000))return;
+    const msg={from:myId,type:'position',sender:myHex,timestamp:Math.round(now/1000),payload:{latitude_i:Math.round(lastFix.lat*1e7),longitude_i:Math.round(lastFix.lon*1e7),time:Math.round(now/1000),acc:Math.round(lastFix.acc),name:($('sName').value.trim()||'Mig').slice(0,20)}};
+    try{const body=gKey?await seal(msg):msg;mq.publish(pubTopic(),JSON.stringify(body),{qos:0,retain:true});lastSent=now;lastSentXZ=[x,z];
+      shStatus(`Deler · sendt ${new Date(now).toLocaleTimeString('da-DK')} · ±${Math.round(lastFix.acc)} m`+(gKey?' · krypteret':' · UKRYPTERET'))}catch(e){shStatus('Kunne ikke sende: '+e.message)}};
+  const getWake=async()=>{try{if('wakeLock' in navigator&&document.visibilityState==='visible')wake=await navigator.wakeLock.request('screen')}catch(e){}};
+  document.addEventListener('visibilitychange',()=>{if(shareW!==null&&document.visibilityState==='visible'){getWake();sendFix(true)}});
+  let hb=null;
+  const startShare=async()=>{
+    if(!mq||!mq.connected){shStatus('Forbind først til serveren længere nede.');$('sOn').checked=false;return}
+    if(!navigator.geolocation||!window.isSecureContext){shStatus('Telefonens position kræver, at siden ligger på en https-adresse.');$('sOn').checked=false;return}
+    try{localStorage.setItem('bh-share',JSON.stringify({name:$('sName').value.trim()}))}catch(e){}
+    shStatus('Venter på GPS…');
+    shareW=navigator.geolocation.watchPosition(p=>{lastFix={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:p.timestamp||Date.now()};setMe(lastFix.lat,lastFix.lon,lastFix.acc);sendFix(!lastSent)},
+      e=>{shStatus(e.code===1?'Adgang til position er afvist. Tillad den i Indstillinger › Safari › Lokalitet.':'GPS-fejl: '+e.message);stopShare()},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+    hb=setInterval(()=>sendFix(false),5000);getWake()};
+  const stopShare=()=>{if(shareW!==null)navigator.geolocation.clearWatch(shareW);shareW=null;clearInterval(hb);lastSent=0;lastSentXZ=null;$('sOn').checked=false;
+    if(wake){wake.release().catch(()=>{});wake=null}if(!/afvist|GPS-fejl|https|Forbind/.test($('sStat').textContent))shStatus('Deler ikke')};
+  // MQTT (Meshtastic JSON over a private broker, WebSocket). Blocked inside Claude; works when the page is hosted on your own https address.
+  const MQS=(()=>{try{return JSON.parse(localStorage.getItem('bh-mqtt')||'{}')}catch(e){return {}}})();
+  const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('kunne ikke hente '+src));document.head.appendChild(s)});
+  const mqStatus=t=>{$('gStat').textContent=t};
+  const connectMq=async()=>{const url=$('gUrl').value.trim(),user=$('gUser').value.trim(),pass=$('gPass').value,topic=$('gTopic').value.trim()||'msh/EU_868/2/json/#';
+    if(!/^wss:\/\/|^ws:\/\/(localhost|127\.)/.test(url)){mqStatus('Serveradressen skal starte med wss://');return}
+    const remember=$('gRem').checked;try{localStorage.setItem('bh-mqtt',JSON.stringify({url,user,topic,pass:remember?pass:undefined,key:remember?$('gKey').value:undefined}))}catch(e){}
+    try{gKey=await deriveKey($('gKey').value)}catch(e){gKey=null}
+    mqStatus('Forbinder…');
+    try{if(!window.mqtt)await loadScript("mqtt.min.js").catch(()=>loadScript('https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'))}catch(e){mqStatus('Kunne ikke hente MQTT-biblioteket. Inde i Claude er det spærret; læg siden på jeres egen https-adresse.');return}
+    try{mq&&mq.end(true);mq=window.mqtt.connect(url,{username:user||undefined,password:pass||undefined,reconnectPeriod:5000,connectTimeout:10000})}catch(e){mqStatus('Fejl: '+e.message);return}
+    const to=setTimeout(()=>{if(grpSrc!=='meshtastic')mqStatus('Ingen forbindelse endnu. Tjek adresse, brugernavn og kodeord. Inde i Claude er forbindelser til andre servere spærret.')},12000);
+    mq.on('connect',()=>{clearTimeout(to);mq.subscribe(topic);grpSrc='meshtastic';mqStatus('Forbundet · lytter på '+topic+(gKey?' · gruppenøgle sat':''));grpUI();if(shareW!==null)sendFix(true)});
+    mq.on('error',e=>mqStatus('Fejl: '+(e&&e.message||e)+'. Inde i Claude er forbindelser til andre servere spærret; læg siden på jeres egen https-adresse.'));
+    mq.on('close',()=>{if(grpSrc==='meshtastic')mqStatus('Forbindelsen er lukket, prøver igen…')});
+    mq.on('message',async(tp,buf)=>{let j;try{j=JSON.parse(new TextDecoder().decode(buf))}catch(e){return}
+      if(j&&j.enc){if(!gKey)return;try{j=await unseal(j)}catch(e){if(++badKey===1)toast('Modtog krypterede positioner med en anden gruppenøgle');return}}
+      const id='!'+((j.from>>>0)||0).toString(16).padStart(8,'0'),P=j.payload||{};
+      if(j.type==='nodeinfo')nameOf(id,P.longname||P.shortname);
+      if(j.type==='position'&&P.latitude_i!=null){addPos(id,P.latitude_i/1e7,P.longitude_i/1e7,(P.time||j.timestamp)?Math.min(Date.now(),(P.time||j.timestamp)*1000):Date.now(),(P.name&&(id===myHex?P.name+' (dig)':P.name))||pendingNames[id]);const m=GRP.get(id);if(m)m.acc=P.acc||0}})};
+  const disconnectMq=()=>{stopShare();if(mq){mq.end(true);mq=null}if(grpSrc==='meshtastic')grpSrc='ingen';mqStatus('Ikke forbundet');grpUI()};
+  // group panel
+  const gp=$('grp');
+  const grpUI=()=>{if(!gp.classList.contains('on'))return;const list=$('glist'),ms=[...GRP.values()];
+    $('gSrc').textContent={ingen:'Ingen kilde',demo:'Demo-gruppe (5× tid)',meshtastic:'Meshtastic via MQTT'}[grpSrc];
+    $('gDemo').textContent=demoOn?'Stop demo':'Start demo';
+    if(!ms.length){list.innerHTML='<p>Ingen positioner endnu.</p>';return}
+    list.innerHTML=ms.map((m,i)=>`<button data-g="${i}"><i></i><b></b><small></small></button>`).join('');
+    [...list.children].forEach((b,i)=>{const m=ms[i],[x,z]=m.pts[m.pts.length-1],[la,lo]=ll(x,z);b.querySelector('i').style.background=stCol(m);b.querySelector('b').textContent=m.name;
+      const rf=MAP.me;b.querySelector('small').textContent=`${mgrs(la,lo)} · ${ageTxt(ageS(m))} siden`+(rf?(b=>` · ${km(b.d)} · ${String(b.mils(b.mag)).padStart(4,'0')} ‰ fra dig`)(bearing(rf[0],rf[1],x,z)):'');
+      b.onclick=()=>{gp.classList.remove('on');if(MAP.on){MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=x;MAP.cz=z;MAP.sc=Math.max(MAP.sc,.5);req()}else{place(x,z+220,0,80);setAlt(null)}}})};
+  const fitGroup=()=>{const ms=[...GRP.values()];if(!ms.length){toast('Ingen positioner i gruppen endnu');return}
+    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const m of ms){const [x,z]=m.pts[m.pts.length-1];x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z)}
+    const cx=(x0+x1)/2,cz=(z0+z1)/2,r=Math.max(150,Math.hypot(x1-x0,z1-z0)/2);
+    if(MAP.on){MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=cx;MAP.cz=cz;MAP.sc=Math.min(2,Math.min(mc2.clientWidth,mc2.clientHeight)*.38/r);req()}
+    else{place(cx,cz+r*1.3+150,0,Math.max(120,r*.8));setAlt(null)}gp.classList.remove('on')};
+  $('bGrp').onclick=()=>{gp.classList.add('on');grpUI()};$('mGrp').onclick=()=>{gp.classList.add('on');grpUI()};
+  gp.onclick=e=>{if(e.target===gp)gp.classList.remove('on')};$('gClose').onclick=()=>gp.classList.remove('on');
+  $('gFit').onclick=fitGroup;$('gDemo').onclick=()=>demoOn?stopDemo():startDemo();
+  $('gCon').onclick=connectMq;$('gDis').onclick=disconnectMq;
+  $('gUrl').value=MQS.url||CFG.url||'';$('gUser').value=MQS.user||'';$('gTopic').value=MQS.topic||CFG.topic||'msh/EU_868/2/json/#';$('gPass').value=MQS.pass||'';$('gKey').value=MQS.key||'';$('gRem').checked=!!MQS.pass;
+  if(CFG.url)$('gDet').open=true;
+  try{$('sName').value=JSON.parse(localStorage.getItem('bh-share')||'{}').name||''}catch(e){}
+  $('sOn').onchange=e=>e.target.checked?startShare():stopShare();
+  const drawGroup=(g,w2x)=>{for(const m of GRP.values()){const col=stCol(m),P=m.pts.map(p=>w2x(p[0],p[1]));
+    if(P.length>1){g.strokeStyle=col;g.globalAlpha=.7;g.lineWidth=2.5;g.setLineDash([6,4]);g.beginPath();P.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke();g.setLineDash([]);g.globalAlpha=1}
+    const [x,y]=P[P.length-1];if(m.acc>10){const [ax]=w2x(m.pts[m.pts.length-1][0]+m.acc,m.pts[m.pts.length-1][1]);g.strokeStyle=col;g.globalAlpha=.5;g.lineWidth=1.5;g.beginPath();g.arc(x,y,Math.abs(ax-x),0,7);g.stroke();g.globalAlpha=1}g.fillStyle=col==='#3b8cff'?'#80c0ff':col;g.strokeStyle='#0b2a66';g.lineWidth=2;g.fillRect(x-12,y-8,24,16);g.strokeRect(x-12,y-8,24,16);
+    g.font='700 13px Barlow, sans-serif';g.textAlign='left';g.lineWidth=3.5;g.strokeStyle='#fff';const t=`${m.name} · ${ageTxt(ageS(m))}`;g.strokeText(t,x+15,y+4);g.fillStyle='#0b2a66';g.fillText(t,x+15,y+4)}};
+  /* ================= sessions: marked grids, automatic SITREPs, log and report ================= */
+  const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  const p2=v=>String(v).padStart(2,'0');
+  const dtg=t=>{const d=new Date(t),o=-d.getTimezoneOffset()/60,L={0:'Z',1:'A',2:'B',3:'C'}[o]||'J';return `${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${L} ${MON[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`};
+  const ltm=t=>new Date(t).toLocaleString('da-DK',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const tm=t=>new Date(t).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const dur=ms=>{const s=Math.max(0,Math.round(ms/1000));return `${Math.floor(s/3600)}:${p2(Math.floor(s/60)%60)}:${p2(s%60)}`};
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const mgP=(la,lo,d)=>{const p=SET.prec;SET.prec=d;const s=mgrs(la,lo);SET.prec=p;return s};
+  const mgXZ=(x,z,d=5)=>{const [la,lo]=ll(x,z);return mgP(la,lo,d)};
+  const xzUTM=(x,z)=>{const [la,lo]=ll(x,z);return utmFwd(la,lo,33)};
+  const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+  // marked grids (planning; copied into the active session)
+  let GRIDS=LS.get('bh-grids',[]);SET.gsz=SET.gsz||1000;SET.near=SET.near||200;
+  const gridAt=(x,z,s)=>{const u=xzUTM(x,z),E0=Math.floor(u.E/s)*s,N0=Math.floor(u.N/s)*s;
+    const [la,lo]=utmInv(33,E0+s/2,N0+s/2),d=s>=1000?2:3,f=mgP(la,lo,5).split(' ');return {E0,N0,s,k:`${f[0]} ${f[1]} ${f[2].slice(0,d)} ${f[3].slice(0,d)}`}};
+  const gridPoly=(G,n=8)=>{const P=[],c=[[0,0],[1,0],[1,1],[0,1],[0,0]];for(let i=0;i<4;i++)for(let j=0;j<n;j++){const f=j/n,E=G.E0+G.s*(c[i][0]+(c[i+1][0]-c[i][0])*f),N=G.N0+G.s*(c[i][1]+(c[i+1][1]-c[i][1])*f);P.push(toXZ(...utmInv(33,E,N)))}return P};
+  const gridDist=(G,x,z)=>{const u=xzUTM(x,z);return Math.hypot(Math.max(G.E0-u.E,0,u.E-(G.E0+G.s)),Math.max(G.N0-u.N,0,u.N-(G.N0+G.s)))};
+  const gridMat=new THREE.LineBasicMaterial({color:'#ff8a1f',transparent:true,opacity:.95,fog:false});let gridObjs=[];
+  const grid3D=()=>{for(const o of gridObjs)scene.remove(o);gridObjs=[];for(const G of GRIDS){const P=gridPoly(G,G.s>=1000?40:8);
+    const a=new Float32Array((P.length+1)*3);[...P,P[0]].forEach((p,i)=>{a[i*3]=p[0];a[i*3+1]=Math.max(ground(p[0],p[1]),0)+4;a[i*3+2]=p[1]});
+    const L=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(a,3)),gridMat);L.renderOrder=20;scene.add(L);gridObjs.push(L)}};
+  const saveGrids=()=>{LS.set('bh-grids',GRIDS);if(SES){SES.grids=GRIDS.map(g=>({...g}));sesSave()}grid3D();req();sesUI()};
+  const toggleGrid=pt=>{const G=gridAt(pt[0],pt[1],SET.gsz),i=GRIDS.findIndex(g=>g.k===G.k&&g.s===G.s);
+    if(i>=0){GRIDS.splice(i,1);sesLog('grid',`Grid fjernet: ${G.k}`);toast('Grid fjernet: '+G.k)}else{G.t=Date.now();GRIDS.push(G);sesLog('grid',`Grid markeret: ${G.k} (${G.s>=1000?'1 km':'100 m'})`);toast('Grid markeret: '+G.k)}saveGrids()};
+  // session state
+  let SES=null,sesDirty=false,sesT=null;
+  const sesSave=()=>{if(!SES)return;sesDirty=true;clearTimeout(sesT);sesT=setTimeout(sesFlush,2000)};
+  const sesFlush=()=>{if(!SES||!sesDirty)return;sesDirty=false;if(!LS.set('bh-ses:'+SES.id,SES))toast('Telefonens lager er fuldt: sessionen kunne ikke gemmes');
+    const idx=LS.get('bh-ses-idx',[]).filter(s=>s.id!==SES.id);idx.unshift({id:SES.id,name:SES.name,t0:SES.t0,t1:SES.t1,n:SES.log.filter(l=>l.type==='sitrep').length});LS.set('bh-ses-idx',idx)};
+  addEventListener('pagehide',sesFlush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')sesFlush()});
+  const sesLog=(type,txt,extra)=>{if(!SES)return null;const e={t:Date.now(),type,txt,...extra};SES.log.push(e);sesSave();sesUI();return e};
+  const sesStart=name=>{const t=Date.now();SES={id:String(t),name:name||('Session '+ltm(t).slice(0,10)),t0:t,t1:null,area:META.name,grids:GRIDS.map(g=>({...g})),log:[],trk:{},st:{}};
+    LS.set('bh-ses-active',SES.id);sesLog('start',`Session startet: ${SES.name} · ${META.name}`);sesFlush();sesPill();toast('Session startet · '+SES.name)};
+  const sesStop=()=>{if(!SES)return;SES.t1=Date.now();sesLog('stop',`Session afsluttet · varighed ${dur(SES.t1-SES.t0)}`);sesDirty=true;sesFlush();const done=SES;SES=null;localStorage.removeItem('bh-ses-active');sesPill();sesUI();return done};
+  // a subject (me or a group member) reported a position
+  const SUBJ={};
+  const sesPos=(id,name,x,z,t=Date.now(),acc=0)=>{const s=SUBJ[id]||(SUBJ[id]={});s.name=name;s.x=x;s.z=z;s.t=t;s.acc=acc;if(!SES)return;
+    const T=SES.trk[id]||(SES.trk[id]={n:name,p:[]});T.n=name;const lp=T.p[T.p.length-1];
+    if(!lp)sesLog('join',`${name} første position ${mgXZ(x,z)}`,{who:name,x,z});
+    if(!lp||Math.hypot(x-lp[1],z-lp[2])>=15||t-lp[0]>=120000){T.p.push([t,Math.round(x),Math.round(z)]);sesSave()}
+    const near=SET.near;for(const G of SES.grids){const key=id+'|'+G.k,old=SES.st[key]||'out',d=gridDist(G,x,z);
+      const now=d===0?'in':d<=near?'near':(old!=='out'&&d<=near*1.4)?'near':'out';if(now===old)continue;SES.st[key]=now;
+      const ev=now==='in'?`Inde i grid ${G.k}`:now==='near'?(old==='in'?`Forlader grid ${G.k} (${Math.round(d)} m)`:`Nærmer sig grid ${G.k} (${Math.round(d)} m)`):`Forlader området ved grid ${G.k} (${Math.round(d)} m)`;
+      autoRep(id,name,x,z,t,acc,ev,G,now)}};
+  const motion=id=>{const p=SES&&SES.trk[id]&&SES.trk[id].p;if(!p||p.length<2)return '';const a=p[p.length-2],b=p[p.length-1],dt=(b[0]-a[0])/1000;if(dt<=0)return '';
+    const br=bearing(a[1],a[2],b[1],b[2]),v=br.d/dt;return v<.3?'Står stille':`Kurs ${String(br.mils(br.mag)).padStart(4,'0')} ‰ (${Math.round(br.mag)}°) · ${(v*3.6).toFixed(1).replace('.',',')} km/t`};
+  const autoRep=(id,name,x,z,t,acc,ev,G,state)=>{const lines=[['DTG',dtg(t)],['Enhed',name],['Hændelse',ev],['Position',mgXZ(x,z)+(acc?` (±${Math.round(acc)} m)`:'')],['Bevægelse',motion(id)||'–']];
+    const e=sesLog('sitrep',ev,{who:name,auto:true,lines,x,z,g:G.k,state});const n=SES.log.filter(l=>l.type==='sitrep').length;
+    toast(`SITREP ${n} · ${name}: ${ev}`);try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(_){}flashPill()};
+  const sesEvt=(type,p)=>{if(!SES)return;if(type==='mark')sesLog('mark',`Markør ${p.n} sat ${mgXZ(p.x,p.z)}`,{x:p.x,z:p.z})};
+  // manual SITREP: own position plus the observed point (where the camera aims), if any
+  const manualRep=txt=>{if(!SES){toast('Start en session først');return}const t=Date.now(),me=SUBJ.me,a=!MAP.on&&aimPt?aimPt():null;
+    const lines=[['DTG',dtg(t)],['Enhed',($('sName')&&$('sName').value.trim())||'Mig'],['Observation',txt||'–']];
+    if(me)lines.push(['Egen position',mgXZ(me.x,me.z)]);if(a)lines.push(['Observeret punkt',mgXZ(a.x,a.z)+(me?' · '+km(Math.hypot(a.x-me.x,a.z-me.z))+' fra egen pos.':'')]);
+    else if(MAP.on&&MAP.sel)lines.push(['Observeret punkt',mgXZ(...MAP.sel)]);
+    const pt=a?[a.x,a.z]:MAP.on&&MAP.sel?MAP.sel:me?[me.x,me.z]:[S.pos.x,S.pos.z];
+    sesLog('sitrep',txt||'Manuel SITREP',{who:lines[1][1],lines,x:pt[0],z:pt[1]});toast('SITREP logget')};
+  /* ---- UI ---- */
+  const sesP=$('ses');
+  const sesPill=()=>{const on=!!SES;$('bSes').classList.toggle('rec',on);$('mSes').classList.toggle('rec',on);$('bSes').textContent=on?'● REC':'Session';$('mSes').textContent=on?'● REC':'Session'};
+  let flashT;const flashPill=()=>{$('bSes').classList.add('flash');$('mSes').classList.add('flash');clearTimeout(flashT);flashT=setTimeout(()=>{$('bSes').classList.remove('flash');$('mSes').classList.remove('flash')},4000)};
+  const LOGIC={start:'▶',stop:'■',grid:'▦',join:'＋',sitrep:'⚑',mark:'◆',stale:'⌛',resume:'↻'};
+  const sesUI=()=>{if(!sesP.classList.contains('on'))return;
+    $('sNew').hidden=!!SES;$('sAct').hidden=!SES;
+    if(SES){$('sTitle').value=document.activeElement===$('sTitle')?$('sTitle').value:SES.name;
+      $('sInfo').textContent=`Startet ${dtg(SES.t0)} (${ltm(SES.t0)}) · kører ${dur(Date.now()-SES.t0)} · ${SES.log.filter(l=>l.type==='sitrep').length} SITREP · ${Object.keys(SES.trk).length} enheder`;
+      $('sLog').innerHTML=SES.log.slice(-60).reverse().map(l=>`<div class="le ${l.type}"><b>${tm(l.t)}</b> <span>${LOGIC[l.type]||'·'}</span> ${esc(l.type==='sitrep'&&l.who?l.who+': '+l.txt:l.txt)}</div>`).join('')}
+    $('sGsz').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.s===SET.gsz));$('sNear').value=SET.near;
+    $('sGrids').innerHTML=GRIDS.length?GRIDS.map((G,i)=>`<div class="gr"><button data-v="${i}">▦ ${G.k} <small>${G.s>=1000?'1 km':'100 m'}</small></button><button data-x="${i}" aria-label="Fjern">✕</button></div>`).join(''):'<p class="gnote">Ingen grids markeret. Åbn Kort, tryk "Grid" og tryk på de kvadrater, der skal overvåges.</p>';
+    $('sGrids').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const G=GRIDS[+b.dataset.x];GRIDS.splice(+b.dataset.x,1);sesLog('grid','Grid fjernet: '+G.k);saveGrids()});
+    $('sGrids').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const G=GRIDS[+b.dataset.v],[x,z]=toXZ(...utmInv(33,G.E0+G.s/2,G.N0+G.s/2));sesP.classList.remove('on');
+      if(!MAP.on)$('bMap').click();MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=x;MAP.cz=z;MAP.sc=Math.min(MAP.on?mc2.clientWidth:600,600)/G.s*.6;req()});
+    const idx=LS.get('bh-ses-idx',[]).filter(s=>!SES||s.id!==SES.id);
+    $('sOld').innerHTML=idx.length?idx.map(s=>`<div class="gr"><button data-r="${s.id}"><b>${esc(s.name)}</b><small>${dtg(s.t0)} · ${s.t1?dur(s.t1-s.t0):'ikke afsluttet'} · ${s.n||0} SITREP</small></button><button data-d="${s.id}" aria-label="Slet">✕</button></div>`).join(''):'<p class="gnote">Ingen gemte sessioner endnu.</p>';
+    $('sOld').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const S2=LS.get('bh-ses:'+b.dataset.r,null);if(S2)showReport(S2);else toast('Sessionen findes ikke længere')});
+    $('sOld').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const s=idx.find(q=>q.id===b.dataset.d);if(!confirm(`Slet sessionen "${s.name}" fra denne telefon?`))return;
+      localStorage.removeItem('bh-ses:'+s.id);LS.set('bh-ses-idx',LS.get('bh-ses-idx',[]).filter(q=>q.id!==s.id));sesUI()})};
+  $('bSes').onclick=$('mSes').onclick=()=>{sesP.classList.add('on');sesUI()};
+  sesP.onclick=e=>{if(e.target===sesP)sesP.classList.remove('on')};$('sClose').onclick=()=>sesP.classList.remove('on');
+  $('sStart').onclick=()=>{sesStart($('sName0').value.trim());$('sName0').value='';sesUI()};
+  $('sStop').onclick=()=>{if(!confirm('Afslut sessionen? Den gemmes, og du kan lave rapporten bagefter.'))return;const d=sesStop();showReport(d)};
+  $('sRep').onclick=()=>{sesFlush();showReport(SES)};
+  $('sTitle').onchange=()=>{if(SES){SES.name=$('sTitle').value.trim()||SES.name;sesSave()}};
+  $('sLogBtn').onclick=()=>{manualRep($('sTxt').value.trim());$('sTxt').value=''};
+  $('sGsz').querySelectorAll('button').forEach(b=>b.onclick=()=>{SET.gsz=+b.dataset.s;saveSet();sesUI();toolUI()});
+  $('sNear').onchange=()=>{SET.near=+$('sNear').value;saveSet()};
+  setInterval(()=>{if(SES&&sesP.classList.contains('on'))sesUI()},5000);
+  /* ---- map drawing: grids, session tracks, SITREP points ---- */
+  const TCOL=['#1f5fd0','#c2185b','#2e7d32','#6a1b9a','#00838f','#ef6c00','#5d4037','#455a64'];
+  const drawSession=(g,w2x,S2,rep)=>{const grids=S2?S2.grids:GRIDS;
+    for(const G of grids){const P=gridPoly(G).map(p=>w2x(...p));const hit=S2&&Object.entries(S2.st||{}).some(([k,v])=>k.endsWith('|'+G.k)&&v==='in');
+      g.beginPath();P.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fillStyle=hit?'rgba(230,60,40,.22)':'rgba(255,138,31,.16)';g.fill();g.strokeStyle=hit?'#d32f2f':'#ff8a1f';g.lineWidth=2.5;g.stroke();
+      const c=P.reduce((a,p)=>[a[0]+p[0]/P.length,a[1]+p[1]/P.length],[0,0]);g.font='700 12px Barlow, sans-serif';g.textAlign='center';g.lineWidth=3;g.strokeStyle='#fff';g.strokeText(G.k,c[0],c[1]+4);g.fillStyle='#b35400';g.fillText(G.k,c[0],c[1]+4)}
+    const SS=S2||SES;if(!SS)return;let ci=0;
+    for(const [id,T] of Object.entries(SS.trk)){const col=TCOL[ci++%TCOL.length];if(T.p.length<2&&!rep)continue;const P=T.p.map(p=>w2x(p[1],p[2]));
+      g.strokeStyle=col;g.lineWidth=rep?3:2;g.globalAlpha=rep?.95:.55;g.beginPath();P.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke();g.globalAlpha=1;
+      if(rep&&P.length){const [x,y]=P[P.length-1],[x0,y0]=P[0];g.fillStyle=col;g.beginPath();g.arc(x0,y0,4,0,7);g.fill();g.fillRect(x-5,y-5,10,10);g.font='700 13px Barlow, sans-serif';g.textAlign='left';g.lineWidth=3;g.strokeStyle='#fff';g.strokeText(T.n,x+8,y+4);g.fillText(T.n,x+8,y+4)}}
+    let n=0;for(const l of SS.log){if(l.type!=='sitrep')continue;n++;if(l.x==null)continue;const [x,y]=w2x(l.x,l.z);g.fillStyle='#d32f2f';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(x,y,9,0,7);g.fill();g.stroke();
+      g.fillStyle='#fff';g.font='700 11px Barlow, sans-serif';g.textAlign='center';g.fillText(n,x,y+4)}};
+  /* ---- report ---- */
+  const trkLen=p=>{let d=0;for(let i=1;i<p.length;i++)d+=Math.hypot(p[i][1]-p[i-1][1],p[i][2]-p[i-1][2]);return d};
+  const reportMap=S2=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const add=(x,z)=>{x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z)};
+    for(const T of Object.values(S2.trk))for(const p of T.p)add(p[1],p[2]);for(const G of S2.grids)for(const p of gridPoly(G,1))add(...p);for(const l of S2.log)if(l.x!=null)add(l.x,l.z);
+    if(x0>x1){add(S.pos.x,S.pos.z)}const W=1200,H=800,pad=300,sc=Math.min(2.5,W/(x1-x0+pad),H/(z1-z0+pad));const C=document.createElement('canvas');C.width=W;C.height=H;
+    renderMap(C,C.getContext('2d'),W,H,(x0+x1)/2,(z0+z1)/2,sc,1,S2);return C.toDataURL('image/jpeg',.85)};
+  const reportHTML=S2=>{const end=S2.t1||Date.now(),sit=S2.log.filter(l=>l.type==='sitrep');
+    const subj=Object.entries(S2.trk).map(([id,T])=>`<tr><td>${esc(T.n)}</td><td>${T.p.length?tm(T.p[0][0]):'–'}</td><td>${T.p.length?tm(T.p[T.p.length-1][0]):'–'}</td><td>${km(trkLen(T.p))}</td><td>${T.p.length}</td><td>${T.p.length?mgXZ(T.p[T.p.length-1][1],T.p[T.p.length-1][2]):'–'}</td></tr>`).join('');
+    const gr=S2.grids.map(G=>{const ev=sit.filter(l=>l.g===G.k);const ins=ev.filter(l=>l.state==='in');
+      return `<tr><td>${G.k}</td><td>${G.s>=1000?'1 km':'100 m'}</td><td>${G.t?tm(G.t):'–'}</td><td>${ins.length?ins.map(l=>`${esc(l.who)} ${tm(l.t)}`).join('<br>'):'Ingen inde'}</td><td>${ev.length}</td></tr>`}).join('');
+    const reps=sit.map((l,i)=>`<div class="rep"><h3>SITREP ${i+1}${l.auto?' <small>(automatisk)</small>':''}</h3><table>${(l.lines||[['DTG',dtg(l.t)],['Tekst',l.txt]]).map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table></div>`).join('')||'<p>Ingen SITREPs.</p>';
+    const log=S2.log.map(l=>`<tr><td>${dtg(l.t)}</td><td>${tm(l.t)}</td><td>${LOGIC[l.type]||''} ${esc(l.type)}</td><td>${esc(l.who?l.who+': '+l.txt:l.txt)}</td></tr>`).join('');
+    let img='';try{img=reportMap(S2)}catch(e){console.error(e)}
+    return `<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(S2.name)} · rapport</title>
+<style>body{font:15px/1.45 -apple-system,system-ui,sans-serif;color:#111;margin:0;padding:18px;max-width:1000px}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:22px 0 8px;border-bottom:2px solid #111;padding-bottom:3px}h3{font-size:15px;margin:0 0 4px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee;width:150px}.meta td,.meta th{border:none;padding:2px 8px 2px 0}.meta th{background:none;color:#555;font-weight:600}
+img{width:100%;border:1px solid #999}.rep{border:1px solid #999;border-left:5px solid #d32f2f;padding:8px;margin:0 0 10px;break-inside:avoid}.cls{font-weight:700;letter-spacing:.1em;color:#555;font-size:12px}</style></head><body>
+<div class="cls">ØVELSE · KUN TIL TRÆNING</div><h1>${esc(S2.name)}</h1>
+<table class="meta"><tr><th>Område</th><td>${esc(S2.area||META.name)}</td></tr><tr><th>Start</th><td>${dtg(S2.t0)} · ${ltm(S2.t0)}</td></tr><tr><th>Slut</th><td>${S2.t1?dtg(S2.t1)+' · '+ltm(S2.t1):'Ikke afsluttet (rapport lavet '+ltm(Date.now())+')'}</td></tr><tr><th>Varighed</th><td>${dur(end-S2.t0)}</td></tr><tr><th>SITREPs</th><td>${sit.length}</td></tr><tr><th>Grids</th><td>${S2.grids.length}</td></tr></table>
+${img?`<h2>Kort</h2><img src="${img}" alt="Kort over sessionen med spor, grids og SITREP-punkter"><p style="font-size:12px;color:#555">Farvede linjer: spor pr. enhed (prik = start, firkant = sidste position). Orange: markerede grids. Røde cirkler: SITREP-numre. MGRS-gitter, zone 33.</p>`:''}
+<h2>Enheder</h2><table><tr><th>Enhed</th><th>Første</th><th>Sidste</th><th>Distance</th><th>Punkter</th><th>Sidste position</th></tr>${subj||'<tr><td colspan="6">Ingen positioner</td></tr>'}</table>
+<h2>Grids</h2><table><tr><th>Grid</th><th>Størrelse</th><th>Markeret</th><th>Inde i grid</th><th>Hændelser</th></tr>${gr||'<tr><td colspan="5">Ingen grids</td></tr>'}</table>
+<h2>SITREPs</h2>${reps}<h2>Log</h2><table><tr><th>DTG</th><th>Tid</th><th>Type</th><th>Hændelse</th></tr>${log}</table>
+<p style="font-size:12px;color:#555;margin-top:18px">Lavet med ${esc(META.name)} recon · kortdata © OpenStreetMap-bidragydere · tider i telefonens lokale tid (A = UTC+1, B = UTC+2).</p></body></html>`};
+  const reportText=S2=>{const sit=S2.log.filter(l=>l.type==='sitrep');return [`${S2.name}`,`Start ${dtg(S2.t0)} · Slut ${S2.t1?dtg(S2.t1):'–'} · ${dur((S2.t1||Date.now())-S2.t0)}`,'',...sit.map((l,i)=>[`SITREP ${i+1}`,...(l.lines||[]).map(([k,v])=>`${k}: ${v}`)].join('\n')),'','LOG',...S2.log.map(l=>`${dtg(l.t)} ${l.who?l.who+': ':''}${l.txt}`)].join('\n')};
+  let repCur=null;
+  const showReport=S2=>{if(!S2)return;repCur=S2;sesP.classList.remove('on');const html=reportHTML(S2);repCur.html=html;$('rFrame').srcdoc=html;$('rep').classList.add('on')};
+  const fname=S2=>(S2.name.replace(/[^\wæøåÆØÅ -]/g,'').trim().replace(/\s+/g,'-')||'session')+'-'+new Date(S2.t0).toISOString().slice(0,10);
+  $('rClose').onclick=()=>$('rep').classList.remove('on');
+  $('rShare').onclick=async()=>{const S2=repCur;const f=new File([S2.html],fname(S2)+'.html',{type:'text/html'});
+    try{if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:S2.name});else if(navigator.share)await navigator.share({title:S2.name,text:reportText(S2)});else throw 0}catch(e){if(e&&e.name==='AbortError')return;$('rSave').click()}};
+  let DL=null;try{if(window.claude&&window.claude.use)window.claude.use('downloads').then(d=>{DL=d}).catch(()=>{})}catch(e){}
+  $('rSave').onclick=async()=>{const S2=repCur;if(DL){try{await DL.save({filename:fname(S2)+'.html',data:S2.html});toast('Rapporten er gemt')}catch(e){toast('Rapporten blev ikke gemt')}return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S2.html],{type:'text/html'}));a.download=fname(S2)+'.html';document.body.appendChild(a);a.click();a.remove();toast('Rapporten er hentet')};
+  $('rCopy').onclick=()=>{navigator.clipboard?.writeText(reportText(repCur)).then(()=>toast('Rapporten er kopieret som tekst'),()=>toast('Kunne ikke kopiere'))};
+  $('rPrint').onclick=()=>{try{$('rFrame').contentWindow.print()}catch(e){toast('Udskrivning er ikke mulig her. Brug "Hent" og udskriv filen.')}};
+  // resume an open session after reload
+  {const id=LS.get('bh-ses-active',null);if(id){const S2=LS.get('bh-ses:'+id,null);if(S2&&!S2.t1){SES=S2;GRIDS=SES.grids.map(g=>({...g}));LS.set('bh-grids',GRIDS);sesLog('resume','Session genoptaget efter genindlæsning');toast('Session fortsætter · '+SES.name)}}}
+  sesPill();grid3D();
+  function frame(now){
+    const dt=Math.min(.12,(now-last)/1000);last=now;
+    grpTick(dt);
+    if(MAP.on){if(mapDirty)drawMap();requestAnimationFrame(frame);return}
+    // input
+    let p=ax('KeyW','KeyS'),r=ax('KeyD','KeyA'),y=ax('KeyQ','KeyE')+ax('ArrowLeft','ArrowRight'),t=ax('ArrowUp','ArrowDown')+ax('Space','ControlLeft');
+    p+=-J.r.y;r+=J.r.x;y+=-J.l.x;t+=-J.l.y;
+    const gp=navigator.getGamepads?.()[0];
+    if(gp){p+=-dz(gp.axes[3]||0);r+=dz(gp.axes[2]||0);y+=-dz(gp.axes[0]||0);t+=-dz(gp.axes[1]||0)}
+    const cl=v=>Math.max(-1,Math.min(1,v));p=cl(p);r=cl(r);y=cl(y);t=cl(t);
+    const boost=keys.ShiftLeft||keys.ShiftRight||(gp&&gp.buttons[7]?.pressed)?2.2:1;
+    const aglN=S.pos.y-Math.max(ground(S.pos.x,S.pos.z),0);
+    if(altHold){t=altHold}else if(Math.abs(t)>.1){if(altT!==null)setAlt(null)}
+    else if(altT!==null){t=Math.max(-1,Math.min(1,(altT-aglN)/Math.max(6,altT*.12)))}
+    const sm=1-Math.exp(-dt*6);inp.p=lerp(inp.p,p,sm);inp.r=lerp(inp.r,r,sm);inp.y=lerp(inp.y,y,sm);inp.t=lerp(inp.t,t,sm);
+    // physics
+    const altK=Math.max(1,Math.min(12,aglN/50)); // higher up = faster over the ground, same feel on screen
+    const V=Math.min(1500,SPEEDS[spd][1]*boost*altK);
+    S.yaw+=inp.y*dt*1.6;
+    fwd.set(-Math.sin(S.yaw),0,-Math.cos(S.yaw));right.set(Math.cos(S.yaw),0,-Math.sin(S.yaw));
+    tmpV.copy(fwd).multiplyScalar(inp.p*V).addScaledVector(right,inp.r*V);
+    const acc=1-Math.exp(-dt*3.2);
+    S.vel.x=lerp(S.vel.x,tmpV.x,acc);S.vel.z=lerp(S.vel.z,tmpV.z,acc);
+    const climb=Math.min(250,Math.max(8,V*.45,aglN*.45));S.vel.y=lerp(S.vel.y,inp.t*climb,1-Math.exp(-dt*3));
+    S.pos.addScaledVector(S.vel,dt);
+    const gy=Math.max(ground(S.pos.x,S.pos.z),0)+.5;if(S.pos.y<gy){S.pos.y=gy;if(S.vel.y<0)S.vel.y=0}
+    S.pos.y=Math.min(S.pos.y,3000);
+    if(Math.abs(S.pos.x)>EXT*3||Math.abs(S.pos.z)>EXT*3)place(0,0,S.yaw,300);
+    // visuals
+    drone.position.copy(S.pos);drone.rotation.set(0,S.yaw,0);
+    const lv=S.vel.dot(fwd)/Math.max(V,1),ls=S.vel.dot(right)/Math.max(V,1);
+    body.rotation.set(-(inp.p-lv*.5)*.42-lv*.12,0,-(inp.r-ls*.5)*.42-ls*.12);
+    for(let i=0;i<props.length;i++)props[i].rotation.y+=dt*(60+inp.t*20)*(i%4<2?1:-1);
+    led.visible=(now%1000)<120;
+    // camera
+    const agl=S.pos.y-Math.max(ground(S.pos.x,S.pos.z),0);
+    if(cam===3){camera.position.copy(S.pos);camera.position.y-=.6;camera.rotation.order='YXZ';camera.rotation.set(-Math.PI/2+.0001,S.yaw,0)}
+    else if(cam===1){camera.position.copy(S.pos).addScaledVector(fwd,.6);camera.rotation.set(0,0,0);camera.rotation.order='YXZ';camera.rotation.y=S.yaw;camera.rotation.x=-.12+body.rotation.x*.5;camera.rotation.z=body.rotation.z*.6}
+    else{
+      const D=cam===2?camDist*6+120:camDist,H=cam===2?D*.75:Math.max(2.5,D*.32);
+      tmpV.copy(S.pos).addScaledVector(fwd,-D).y+=H;
+      camPos.lerp(tmpV,1-Math.exp(-dt*(cam===2?2:5)));
+      const cg=ground(camPos.x,camPos.z)+2;if(camPos.y<cg)camPos.y=cg;
+      camera.position.copy(camPos);look.copy(S.pos).addScaledVector(fwd,cam===2?40:6);camera.lookAt(look)}
+    camera.updateMatrixWorld();camera.getWorldDirection(camF);updMarker();
+    // fog / LOD by altitude
+    const alt=Math.max(camera.position.y,1);
+    scene.fog.near=1500+alt*5;scene.fog.far=Math.min(70000,15000+alt*32);
+    const td=Math.min(scene.fog.far,(MOB?3500:6000)+alt*8);
+    const hiAgl=camera.position.y-Math.max(ground(camera.position.x,camera.position.z),0)>700;
+    for(const m of tmeshes){m.visible=!hiAgl&&Math.hypot(m.userData.c.x-camera.position.x,m.userData.c.z-camera.position.z)<td+CH;
+      if(m.visible){tmpV.copy(m.userData.c).sub(camera.position);tmpV.y=0;if(tmpV.length()>CH*1.5&&tmpV.dot(camF)<-CH*.8&&cam<2)m.visible=false}}
+    for(const m of bmeshes){const c=m.geometry.boundingSphere.center;m.visible=Math.hypot(c.x-camera.position.x,c.z-camera.position.z)<scene.fog.far+CH}
+    sky.position.copy(camera.position);
+    renderer.render(scene,camera);
+    // HUD
+    hudT-=dt;if(hudT<=0){hudT=.12;declutter();
+      const sp=Math.hypot(S.vel.x,S.vel.z,S.vel.y)*3.6;
+      sAgl.innerHTML=`${Math.round(agl)}<em>m</em>`;sSpd.innerHTML=`${Math.round(sp)}<em>km/t</em>`;
+      const hd=((360-S.yaw*180/Math.PI)%360+360)%360;sHdg.innerHTML=`${Math.round(hd)}°<em>${DIRS[Math.round(hd/45)%8]}</em>`;
+      sAsl.innerHTML=`${Math.round(S.pos.y)}<em>m</em>`;
+      const lon=LON0+S.pos.x/KX,lat=LAT0-S.pos.z/KY;coord.textContent=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° Ø`;
+      let best=null,bd=1e12;for(const L of labels){if(L.tier>1||L.type==='ref'||L.type==='pin')continue;const d=(L.x-S.pos.x)**2+(L.z-S.pos.z)**2;if(d<bd){bd=d;best=L}}
+      near.textContent=best?`${best.name} (${(Math.sqrt(bd)/1000).toFixed(1)} km)`:'–';
+      const a=aimPt();if(a){const [la,lo]=ll(a.x,a.z);$('aimG').textContent=mgrs(la,lo);$('aimD').textContent=`· terræn ${Math.round(Math.max(ground(a.x,a.z),0))} m`;const rf=MAP.me||[S.pos.x,S.pos.z];$('aimB').textContent=brgTxt(bearing(rf[0],rf[1],a.x,a.z),MAP.me?'dig':'punktet under dig')}else{$('aimG').textContent='over horisonten';$('aimD').textContent='';$('aimB').textContent=''}
+      // minimap
+      mx.drawImage(MB,0,0);mx.fillStyle='#ff3b30';for(const p of pins){mx.beginPath();mx.arc((p.x-MV[0])/MV[2]*320,(p.z-MV[1])/MV[2]*320,4,0,7);mx.fill()}const sx=(S.pos.x-MV[0])/MV[2]*320,sy=(S.pos.z-MV[1])/MV[2]*320;
+      mx.save();mx.translate(sx,sy);mx.rotate(-S.yaw);mx.fillStyle='rgba(240,122,58,.25)';mx.beginPath();mx.moveTo(0,0);mx.arc(0,0,40,-Math.PI/2-.5,-Math.PI/2+.5);mx.fill();
+      mx.fillStyle='#f07a3a';mx.strokeStyle='#fff';mx.lineWidth=2;mx.beginPath();mx.moveTo(0,-11);mx.lineTo(7,8);mx.lineTo(0,4);mx.lineTo(-7,8);mx.closePath();mx.fill();mx.stroke();mx.restore()}
+    requestAnimationFrame(frame);
+  }
+  addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()});
+  await step('Klar',100);
+  mc.width=mc.height=1;
+  $('load').remove();
+  requestAnimationFrame(t=>{last=t;frame(t)});
+}
+}
+</script>
+</body>
+</html>
