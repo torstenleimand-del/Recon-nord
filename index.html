@@ -96,6 +96,15 @@ button.armed{background:#ffcf33!important;border-color:#ffcf33!important;color:#
 #rep{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;background:#fff}#rep.on{display:flex}
 #rbar{display:flex;gap:6px;flex-wrap:wrap;padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:#10141a}#rbar .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
 #rFrame{flex:1;border:0;width:100%;background:#fff}
+#role{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.6);z-index:26}#role.on{display:flex}
+#role .pan{padding:16px;width:min(520px,94vw);max-height:90vh;overflow:auto;background:rgba(16,20,26,.97)}#role h2{margin:0 0 4px}
+#role .rbtn{display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;min-height:64px}#role .rbtn b{display:block;font-size:18px}#role .rbtn small{color:var(--dim);font-size:14px}
+#role .rbtn.on{border-color:#1f5fd0;background:rgba(31,95,208,.25)}
+#role label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--dim);margin:8px 0}
+#role input{font:16px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:10px;min-height:44px;padding:0 10px}
+#role label.chk{flex-direction:row;align-items:center;gap:10px;font-size:15px;color:var(--ink)}#role label.chk input{width:22px;height:22px;min-height:0}
+#role .gnote{color:var(--dim);font-size:14px;margin:6px 0}#role .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}#role .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
+#role ol{margin:6px 0;padding-left:20px;line-height:1.45}
 #grp{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.55);z-index:25}#grp.on{display:flex}
 #grp .pan{padding:14px;width:min(560px,94vw);max-height:86vh;overflow:auto;background:rgba(16,20,26,.95)}
 .ghead{display:flex;justify-content:space-between;align-items:center}.ghead h2{margin:0;font-size:22px}.ghead button{width:44px;justify-content:center}
@@ -156,9 +165,9 @@ body.touch #credit{bottom:auto;top:auto;left:50%;transform:translateX(-50%);bott
 <div id="xh"></div>
 <div id="toast"></div>
 <div id="map"><canvas id="mcv"></canvas>
-  <div id="mtb"><button id="mBack">✈ Drone 3D</button><button id="mGps" class="pri">Min position</button><button id="mFol" class="on">Følg</button><button id="mIn">Indtast</button><button id="mSes">Session</button><button id="mGrid">Grid</button><button id="mGrp">Gruppe</button><button id="mMeas">Mål</button><button id="mLos">Sigtelinje</button></div>
+  <div id="mtb"><button id="mBack">✈ Drone 3D</button><button id="mRole">Vælg rolle</button><button id="mGps" class="pri">Min position</button><button id="mFol" class="on">Følg</button><button id="mIn">Indtast</button><button id="mSes">Session</button><button id="mGrid">Grid</button><button id="mGrp">Gruppe</button><button id="mMeas">Mål</button><button id="mLos">Sigtelinje</button></div>
   <div id="mzm"><button id="mZi" aria-label="Zoom ind">+</button><button id="mZo" aria-label="Zoom ud">−</button></div>
-  <div id="mbot"><div id="mUnits"></div><div id="mhead">Kortcentrum <b id="mctr"></b></div><div id="minfo"></div><div id="mtool" hidden><div id="mtxt"></div><canvas id="mprof"></canvas><div class="row"><button id="mUndo">Fortryd</button><button id="mClr">Ryd</button></div></div><div class="row"><button id="mFly" hidden>Flyv dronen hertil</button><button id="mPin">Marker</button></div></div>
+  <div id="mbot"><div id="mUnits"></div><div id="mhead">Kortcentrum <b id="mctr"></b></div><div id="minfo"></div><div id="mtool" hidden><div id="mtxt"></div><canvas id="mprof"></canvas><div class="row"><button id="mUndo">Fortryd</button><button id="mClr">Ryd</button></div></div><div class="row"><button id="mFly" hidden>Flyv dronen hertil</button><button id="mPin">Marker</button><button id="mDelPin" class="red" hidden>Slet markør</button><button id="mClrPins" hidden>Ryd alle markører</button></div></div>
   <div id="mdlg"><div class="pan"><h2>Din position</h2><p id="mdmsg"></p><input id="mpos" placeholder="33U VB 80814 05888" autocomplete="off"><div class="row"><button id="mdOk" class="pri">Vis på kortet</button><button id="mdNo">Annuller</button></div></div></div>
 </div>
 <div id="ses"><div class="pan">
@@ -184,18 +193,41 @@ body.touch #credit{bottom:auto;top:auto;left:50%;transform:translateX(-50%);bott
   <h3>Gemte sessioner</h3><div id="sOld"></div><div class="row"><button id="sDelAll" class="red">Slet alle gemte sessioner</button></div>
 </div></div>
 <div id="rep"><div id="rbar"><button id="rClose">‹ Tilbage</button><button id="rShare" class="pri">Del</button><button id="rSave">Hent</button><button id="rCopy">Kopiér tekst</button><button id="rPrint">Udskriv / PDF</button></div><iframe id="rFrame" title="Rapport"></iframe></div>
+<div id="role"><div class="pan">
+  <h2>Hvad er din rolle?</h2>
+  <p class="gnote">Vælg, hvordan du deltager. Du kan altid skifte ved at trykke på rollen øverst på kortet.</p>
+  <button class="rbtn" data-role="obs"><b>👁 Observatør</b><small>Følger med på kortet. Deler ikke din position.</small></button>
+  <button class="rbtn" data-role="phone"><b>📍 Deltager med telefon</b><small>Bliver fulgt via telefonens GPS. Skærmen skal være tændt.</small></button>
+  <button class="rbtn" data-role="tracker"><b>📡 Deltager med tracker</b><small>Bliver fulgt via trackeren. Telefonen må gerne være låst.</small></button>
+  <div id="rStep" hidden>
+    <div id="rTrk" hidden><p class="gnote"><b>Sådan gør du:</b></p><ol>
+      <li>Tænd trackeren og åbn Meshtastic-appen.</li>
+      <li>Tjek, at trackeren er forbundet (grønt link-ikon) og at MQTT ikke er rødt.</li>
+      <li>Lås telefonen og læg den i lommen. Recon behøver ikke være åben.</li></ol>
+      <p class="gnote">Observatøren kan give trackeren dit kaldenavn under Gruppe › ✎. Vil du også selv se kortet, så udfyld felterne herunder.</p></div>
+    <label>Brugernavn <input id="rUser" autocomplete="off" placeholder="fx Tango1"></label>
+    <label>Kodeord <input id="rPass" type="password" autocomplete="off"></label>
+    <label id="rNameL">Kaldenavn (det navn, de andre ser) <input id="rName" maxlength="20" autocomplete="off" placeholder="fx Alfa-1"></label>
+    <label id="rMkL">Meshtastic-kanalnøgle <small id="rMkHint">Skal bruges for at se trackere. Find den i Meshtastic › Indstillinger › Kanaler › din kanal › Nøgle.</small><input id="rMk" type="password" autocomplete="off" placeholder="Indsæt nøglen her"></label>
+    <label class="chk"><input id="rRem" type="checkbox" checked> Husk på denne telefon</label>
+    <p id="rMsg" class="gnote"></p>
+    <div class="row"><button id="rGo" class="pri">Start</button><button id="rLater">Senere</button></div>
+  </div>
+</div></div>
 <div id="grp"><div class="pan">
   <div class="ghead"><h2>Gruppe</h2><button id="gClose" aria-label="Luk">✕</button></div>
   <p class="gsrc">Kilde: <b id="gSrc">Ingen kilde</b></p>
-  <div class="row"><button id="gFit" class="pri">Vis gruppen</button><button id="gDemo">Start demo</button><button id="gClr">Ryd kortet</button></div>
+  <div class="row"><button id="gRole">Skift rolle</button><button id="gFit" class="pri">Vis gruppen</button><button id="gDemo">Start demo</button><button id="gClr">Ryd kortet</button></div>
   <div id="glist"></div>
   <details id="gDet"><summary>Forbindelse og deling</summary>
     <p class="gnote">Virker kun, når siden ligger på jeres egen https-adresse. Inde i Claude er forbindelser til andre servere spærret.</p>
-    <label>Server <input id="gUrl" placeholder="wss://din-server:8884/mqtt" autocomplete="off"></label>
     <label>Brugernavn <input id="gUser" autocomplete="off"></label>
     <label>Kodeord <input id="gPass" type="password" autocomplete="off"></label>
+    <details id="gAdv"><summary>Avanceret</summary>
+    <label>Server <input id="gUrl" placeholder="wss://din-server:8884/mqtt" autocomplete="off"></label>
     <label>Emne <input id="gTopic" autocomplete="off"></label>
     <label>Gruppenøgle (samme hos alle, krypterer positionerne) <input id="gKey" type="password" autocomplete="off"></label>
+    </details>
     <label>Meshtastic-kanalnøgle (fra trackerens kanal, så Recon kan læse trackere) <input id="gMk" type="password" autocomplete="off" placeholder="Base64 fra Meshtastic › Kanaler"></label>
     <label class="chk"><input id="gRem" type="checkbox"> Husk kodeord og nøgle på denne telefon</label>
     <div class="row"><button id="gCon" class="pri">Forbind</button><button id="gDis">Afbryd</button></div>
@@ -561,7 +593,7 @@ async function build(D){
   const pinMat=new THREE.MeshBasicMaterial({color:'#ff3b30'}),pinGeo=new THREE.CylinderGeometry(.6,.6,40,6).translate(0,20,0);
   let pins=[];try{pins=JSON.parse(localStorage.getItem('bh-pins')||'[]')}catch(e){}
   const pinLabels=[];
-  const drawPin=p=>{const m=new THREE.Mesh(pinGeo,pinMat);m.position.set(p.x,Math.max(ground(p.x,p.z),0),p.z);scene.add(m);const L=addLabel(p.n,'pin',p.x,p.z);L.mesh=m;pinLabels.push(L)};
+  const drawPin=p=>{const m=new THREE.Mesh(pinGeo,pinMat);m.position.set(p.x,Math.max(ground(p.x,p.z),0),p.z);scene.add(m);const L=addLabel(p.n,'pin',p.x,p.z);L.mesh=m;L.pn=p.n;pinLabels.push(L)};
   const savePins=()=>{try{localStorage.setItem('bh-pins',JSON.stringify(pins))}catch(e){}};
   const pinText=p=>{const [la,lo]=ll(p.x,p.z);return `${p.n}  ${mgrs(la,lo)}  (${la.toFixed(5)}, ${lo.toFixed(5)})`};
   pins.forEach(drawPin);
@@ -731,7 +763,12 @@ async function build(D){
     $('minfo').innerHTML=me+(MAP.sel?`<br><b>Valgt punkt</b> <span id="mi2"></span>`:'');
     if(MAP.me)$('mi1').textContent=fmt(...MAP.me)+(MAP.acc?` · ±${Math.round(MAP.acc)} m`:' · indtastet');
     if(MAP.sel)$('mi2').textContent=fmt(...MAP.sel)+(MAP.me?' · '+brgTxt(bearing(MAP.me[0],MAP.me[1],MAP.sel[0],MAP.sel[1]),'dig'):'');
-    $('mFly').hidden=!(MAP.sel||MAP.me)};
+    $('mFly').hidden=!(MAP.sel||MAP.me);const pp=MAP.pin!=null&&pins[MAP.pin];$('mDelPin').hidden=!pp;if(pp)$('mDelPin').textContent='Slet '+pp.n;$('mClrPins').hidden=pins.length<2;
+    if(pp)$('minfo').insertAdjacentHTML('beforeend',`<br><b>Markør ${esc(pp.n)}</b>`)};
+  const delPins=idx=>{const gone=idx.map(i=>pins[i]).filter(Boolean);for(const p of gone){const L=pinLabels.find(l=>l.pn===p.n);if(L){scene.remove(L.mesh);if(L.s)scene.remove(L.s);const k=labels.indexOf(L);if(k>=0)labels.splice(k,1);pinLabels.splice(pinLabels.indexOf(L),1)}}
+    pins=pins.filter(p=>!gone.includes(p));savePins();try{showPins()}catch(e){}try{for(const p of gone)sesLog('mark',`Markør ${p.n} slettet`)}catch(e){}MAP.pin=null;setInfo();req();toast(gone.length===1?'Markør '+gone[0].n+' slettet':'Alle markører slettet')};
+  $('mDelPin').onclick=()=>{if(MAP.pin!=null)delPins([MAP.pin])};
+  $('mClrPins').onclick=e=>arm(e.currentTarget,'Tryk igen: slet alle',()=>{$('mClrPins').classList.remove('armed');delPins(pins.map((_,i)=>i))});
   const setMe=(la,lo,acc)=>{const [x,z]=toXZ(la,lo);MAP.me=[x,z];MAP.acc=acc;sesPos('me',($('sName').value.trim()||'Mig'),x,z,Date.now(),acc);if(Math.abs(x)>EXT||Math.abs(z)>EXT)toast('Positionen ligger uden for kortet over '+META.name);
     if(MAP.follow){MAP.cx=x;MAP.cz=z;if(MAP.sc<.3)MAP.sc=.5}setInfo();req()};
   $('bMap').onclick=()=>{MAP.on=true;mapEl.classList.add('on');if(!MAP.me&&!MAP.sel){MAP.cx=S.pos.x;MAP.cz=S.pos.z;MAP.sc=.25}setInfo();req()};
@@ -757,7 +794,7 @@ async function build(D){
       pts.set(e.pointerId,[e.clientX,e.clientY]);
       if(pts.size===2){moved=1;const [a,b]=[...pts.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0)MAP.sc=Math.max(.004,Math.min(8,MAP.sc*d/d0));d0=d}req()});
     const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);d0=0;
-      if(!moved&&pts.size===0){const r=mc2.getBoundingClientRect();const pt=[MAP.cx+(e.clientX-r.left-r.width/2)/MAP.sc,MAP.cz+(e.clientY-r.top-r.height/2)/MAP.sc];if(MAP.mode){toolTap(pt);return}MAP.sel=pt;setInfo();req()}};
+      if(!moved&&pts.size===0){const r=mc2.getBoundingClientRect();const pt=[MAP.cx+(e.clientX-r.left-r.width/2)/MAP.sc,MAP.cz+(e.clientY-r.top-r.height/2)/MAP.sc];if(MAP.mode){toolTap(pt);return}MAP.sel=pt;{let bi=null,bd=26/MAP.sc;pins.forEach((p,i)=>{const d=Math.hypot(p.x-pt[0],p.z-pt[1]);if(d<bd){bd=d;bi=i}});MAP.pin=bi;if(bi!=null)MAP.sel=[pins[bi].x,pins[bi].z]}setInfo();req()}};
     mc2.addEventListener('pointerup',up);mc2.addEventListener('pointercancel',up);
     mc2.addEventListener('wheel',e=>{e.preventDefault();MAP.sc=Math.max(.004,Math.min(8,MAP.sc*(e.deltaY>0?.85:1.18)));req()},{passive:false});
     $('mZi').onclick=()=>{MAP.sc=Math.min(8,MAP.sc*1.6);req()};$('mZo').onclick=()=>{MAP.sc=Math.max(.004,MAP.sc/1.6);req()}}
@@ -892,7 +929,7 @@ async function build(D){
     const o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return {v:1,enc:b64(o)}};
   const unseal=async j=>{const a=unb64(j.enc);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},gKey,a.slice(12))))};
   const pubTopic=()=>($('gTopic').value.trim()||'msh/EU_868/2/json/#').replace(/#$/,'').replace(/\/?$/,'/')+'phone/'+myHex;
-  const shStatus=t=>{$('sStat').textContent=t};
+  const shStatus=t=>{$('sStat').textContent=t;rolePill()};
   const sendFix=async(force)=>{if(!lastFix||!mq||!mq.connected)return;const now=Date.now(),[x,z]=toXZ(lastFix.lat,lastFix.lon);
     const moved=lastSentXZ?Math.hypot(x-lastSentXZ[0],z-lastSentXZ[1]):1e9;
     if(!force&&!((now-lastSent>=20000&&moved>=10)||now-lastSent>=60000))return;
@@ -1116,11 +1153,39 @@ ${img?`<h2>Kort</h2><img src="${img}" alt="Kort over sessionen med spor, grids o
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S2.html],{type:'text/html'}));a.download=fname(S2)+'.html';document.body.appendChild(a);a.click();a.remove();toast('Rapporten er hentet')};
   $('rCopy').onclick=()=>{navigator.clipboard?.writeText(reportText(repCur)).then(()=>toast('Rapporten er kopieret som tekst'),()=>toast('Kunne ikke kopiere'))};
   $('rPrint').onclick=()=>{try{$('rFrame').contentWindow.print()}catch(e){toast('Udskrivning er ikke mulig her. Brug "Hent" og udskriv filen.')}};
+  /* ---- roles: observer, participant with phone, participant with tracker ---- */
+  const RN={obs:'👁 Observatør',phone:'📍 Deltager',tracker:'📡 Tracker-deltager'};
+  let ROLE=localStorage.getItem('bh-role')||null,rSel=null;
+  function rolePill(){try{rolePill0()}catch(e){}}
+  function rolePill0(){const b=$('mRole');if(!b)return;if(!ROLE){b.textContent='Vælg rolle';return}
+    b.textContent=ROLE==='phone'?`📍 ${($('sName').value.trim()||'Mig')} · ${shareW!==null?'deler':'deler ikke'}`:RN[ROLE]}
+  const roleSel=r=>{rSel=r;document.querySelectorAll('#role .rbtn').forEach(b=>b.classList.toggle('on',b.dataset.role===r));$('rStep').hidden=false;
+    $('rTrk').hidden=r!=='tracker';$('rNameL').hidden=r!=='phone';$('rMkHint').textContent=r==='obs'?'Skal bruges for at se trackere. Find den i Meshtastic › Indstillinger › Kanaler › din kanal › Nøgle.':'Kun hvis du også vil se trackere på kortet.';
+    $('rGo').textContent=r==='tracker'?'Færdig':'Start';$('rMsg').textContent=''};
+  const openRole=()=>{$('rUser').value=$('gUser').value;$('rPass').value=$('gPass').value;$('rMk').value=$('gMk').value;$('rName').value=$('sName').value;$('rRem').checked=$('gRem').checked||!$('gUser').value;
+    if(ROLE)roleSel(ROLE);else{rSel=null;$('rStep').hidden=true;document.querySelectorAll('#role .rbtn').forEach(b=>b.classList.remove('on'))}$('role').classList.add('on')};
+  document.querySelectorAll('#role .rbtn').forEach(b=>b.onclick=()=>roleSel(b.dataset.role));
+  $('rLater').onclick=()=>$('role').classList.remove('on');
+  $('mRole').onclick=openRole;$('gRole').onclick=()=>{gp.classList.remove('on');openRole()};
+  $('rGo').onclick=()=>{const r=rSel;if(!r)return;const u=$('rUser').value.trim(),pw=$('rPass').value,nm=$('rName').value.trim(),mk=$('rMk').value.trim();
+    if(r!=='tracker'||u||pw){if(!u||!pw){$('rMsg').textContent='Skriv brugernavn og kodeord (dem fra EMQX).';return}}
+    if(r==='phone'&&!nm){$('rMsg').textContent='Skriv et kaldenavn, så de andre kan se, hvem du er.';return}
+    if(r==='obs'&&!mk&&!$('rGo').dataset.warned){$('rGo').dataset.warned='1';$('rMsg').textContent='Uden Meshtastic-kanalnøglen kan du ikke se trackere. Tryk Start igen for at fortsætte uden.';return}delete $('rGo').dataset.warned;
+    ROLE=r;try{localStorage.setItem('bh-role',r)}catch(e){}
+    $('gUser').value=u;$('gPass').value=pw;$('gMk').value=mk;$('gRem').checked=$('rRem').checked;if(r==='phone')$('sName').value=nm;
+    $('role').classList.remove('on');
+    if(r!=='phone')stopShare();
+    if(u&&pw){resumeShare=r==='phone';connectMq()}
+    rolePill();toast(r==='obs'?'Du er observatør. Tryk på en enhed nederst for at følge den.':r==='phone'?'Du deler din position som '+nm+'. Hold skærmen tændt.':'Tracker-deltager. Husk: Meshtastic skal være forbundet.')};
   // resume an open session after reload
   {const id=LS.get('bh-ses-active',null);if(id){const S2=LS.get('bh-ses:'+id,null);if(S2&&!S2.t1){SES=S2;GRIDS=SES.grids.map(g=>({...g}));LS.set('bh-grids',GRIDS);sesLog('resume','Session genoptaget efter genindlæsning');toast('Session fortsætter · '+SES.name);
     for(const [uid,T] of Object.entries(SES.trk||{})){const lp=T.p&&T.p[T.p.length-1];if(!lp||uid===myHex)continue;const [la,lo]=ll(lp[1],lp[2]);addPos(uid,la,lo,lp[0],T.n)}
-    try{resumeShare=!!JSON.parse(localStorage.getItem('bh-share')||'{}').on}catch(e){}
-    if(MQS.url&&MQS.pass)setTimeout(connectMq,300);else if(MQS.url)toast('Tryk Forbind under Gruppe for at fortsætte live')}}}
+    }}}
+  // startup: reconnect with remembered login; a phone participant resumes sharing if it was on
+  {let shOn=false;try{shOn=!!JSON.parse(localStorage.getItem('bh-share')||'{}').on}catch(e){}
+    resumeShare=shOn&&(ROLE==='phone'||!ROLE);
+    if(MQS.url&&MQS.pass)setTimeout(connectMq,300);else if(SES&&MQS.url)toast('Tryk på rollen øverst for at fortsætte live');
+    rolePill();if(!ROLE)setTimeout(openRole,600)}
   sesPill();grid3D();
   function frame(now){
     const dt=Math.min(.12,(now-last)/1000);last=now;
