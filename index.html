@@ -102,6 +102,7 @@ button.armed{background:#ffcf33!important;border-color:#ffcf33!important;color:#
 .gsrc{margin:4px 0 8px;color:var(--dim)}.gsrc b{color:var(--ink)}
 #grp .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}#grp .pri{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
 #glist{display:flex;flex-direction:column;gap:5px;margin:8px 0}#glist p{color:var(--dim)}
+#glist .gr{display:flex;gap:5px}#glist .gr>button[data-g]{flex:1}#glist .gr>button[data-n]{flex:0 0 46px;display:block;text-align:center}
 #glist button{display:grid;grid-template-columns:14px 1fr;gap:0 10px;text-align:left;padding:8px 10px;align-items:center}
 #glist i{width:14px;height:10px;border:2px solid #0b2a66;grid-row:span 2}#glist small{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
 #grp details{margin-top:8px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px}#grp summary{cursor:pointer;min-height:36px;font-weight:600}
@@ -656,7 +657,7 @@ async function build(D){
     if(v.length===4)return [v[0]+v[1]/60,v[2]+v[3]/60];
     if(v.length===6)return [v[0]+v[1]/60+v[2]/3600,v[3]+v[4]/60+v[5]/3600];
     return null};
-  const MAP={on:false,cx:0,cz:0,sc:.02,me:null,acc:0,follow:true,sel:null,watch:null};
+  const MAP={on:false,cx:0,cz:0,sc:.02,me:null,acc:0,follow:true,sel:null,watch:null,fid:null};
   const mapEl=$('map'),mc2=$('mcv'),mg=mc2.getContext('2d');
   // static layers as Path2D in world metres
   const P2=(rings)=>{const p=new Path2D();for(const r of rings){for(let i=0;i<r.length;i+=2)i?p.lineTo(r[i],r[i+1]):p.moveTo(r[i],r[i+1]);p.closePath()}return p};
@@ -744,7 +745,7 @@ async function build(D){
   $('mdOk').onclick=()=>{const r=parsePos($('mpos').value);if(!r||Math.abs(r[0])>90||Math.abs(r[1])>180){$('mdmsg').textContent='Kunne ikke læse positionen. Eksempler: 33U VB 80814 05888 · 55.0993, 14.6993 · 55°5′57″ N 14°41′57″ Ø';return}
     if(MAP.watch!==null){navigator.geolocation.clearWatch(MAP.watch);MAP.watch=null}MAP.follow=true;setMe(r[0],r[1],0);$('mdlg').classList.remove('on')};
   $('mdNo').onclick=()=>$('mdlg').classList.remove('on');
-  $('mFol').onclick=()=>{MAP.follow=!MAP.follow;$('mFol').classList.toggle('on',MAP.follow);if(MAP.follow&&MAP.me){MAP.cx=MAP.me[0];MAP.cz=MAP.me[1];req()}};
+  $('mFol').onclick=()=>{MAP.follow=!MAP.follow;if(MAP.follow&&MAP.fid){MAP.fid=null;unitsUI()}$('mFol').classList.toggle('on',MAP.follow);if(MAP.follow&&MAP.me){MAP.cx=MAP.me[0];MAP.cz=MAP.me[1];req()}};
   $('mFly').onclick=()=>{const t=MAP.sel||MAP.me;if(!t)return;place(t[0],t[1]+250,0,80);MAP.on=false;mapEl.classList.remove('on')};
   $('mPin').onclick=()=>{const t=MAP.sel||MAP.me;if(!t)return;const p={n:'P'+(pins.reduce((m,q)=>Math.max(m,+q.n.slice(1)||0),0)+1),x:Math.round(t[0]),z:Math.round(t[1])};pins.push(p);savePins();drawPin(p);sesEvt('mark',p);
     const txt=pinText(p);navigator.clipboard?.writeText(txt).then(()=>toast(txt+' · kopieret'),()=>toast(txt));req()};
@@ -752,7 +753,7 @@ async function build(D){
   {const pts=new Map();let d0=0,moved=0,sx=0,sy=0;
     mc2.addEventListener('pointerdown',e=>{mc2.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;sx=e.clientX;sy=e.clientY;d0=0});
     mc2.addEventListener('pointermove',e=>{const pr=pts.get(e.pointerId);if(!pr)return;
-      if(pts.size===1){MAP.cx-=(e.clientX-pr[0])/MAP.sc;MAP.cz-=(e.clientY-pr[1])/MAP.sc;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6){moved=1;if(MAP.follow){MAP.follow=false;$('mFol').classList.remove('on')}}}
+      if(pts.size===1){MAP.cx-=(e.clientX-pr[0])/MAP.sc;MAP.cz-=(e.clientY-pr[1])/MAP.sc;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6){moved=1;if(MAP.follow){MAP.follow=false;$('mFol').classList.remove('on')}if(MAP.fid){MAP.fid=null;unitsUI()}}}
       pts.set(e.pointerId,[e.clientX,e.clientY]);
       if(pts.size===2){moved=1;const [a,b]=[...pts.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0)MAP.sc=Math.max(.004,Math.min(8,MAP.sc*d/d0));d0=d}req()});
     const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);d0=0;
@@ -826,10 +827,14 @@ async function build(D){
     if(!m){m={id,name:name||id,pts:[],t,g:mkGrpSprite()};
       m.line=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(120*3),3)),grpLine);m.line.frustumCulled=false;m.line.renderOrder=29;scene.add(m.line);
       m.pole=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(6),3)),grpLine);m.pole.frustumCulled=false;scene.add(m.pole);GRP.set(id,m)}
-    if(name)m.name=name;m.t=t;m.stale=false;m.pts.push([x,z,t]);if(m.pts.length>120)m.pts.shift();m.dirty=true;if(id!==myHex)sesPos(id,m.name,x,z,t,m.acc||0);req();grpUI()};
+    if(NAMES[id])name=NAMES[id];if(name)m.name=name;m.t=t;m.stale=false;m.pts.push([x,z,t]);if(m.pts.length>120)m.pts.shift();m.dirty=true;if(id!==myHex)sesPos(id,m.name,x,z,t,m.acc||0);if(MAP.fid===id&&MAP.on){MAP.cx=x;MAP.cz=z;mapDirty=true}req();grpUI()};
   let minT=+(localStorage.getItem('bh-mint')||0);
+  const NAMES=(()=>{try{return JSON.parse(localStorage.getItem('bh-names')||'{}')}catch(e){return {}}})();
+  const renameUnit=m=>{if(!m)return;const v=prompt('Navn på enheden ('+m.id+'). Tomt felt = brug enhedens eget navn.',NAMES[m.id]||m.name);if(v===null)return;const n=v.trim().slice(0,24);
+    if(n)NAMES[m.id]=n;else delete NAMES[m.id];try{localStorage.setItem('bh-names',JSON.stringify(NAMES))}catch(e){}
+    if(n){m.name=n;m.dirty=true;if(SES&&SES.trk[m.id]){SES.trk[m.id].n=n;sesLog('note',`${m.id} har fået navnet ${n}`)}}grpUI();req()};
   const clearMap=()=>{if(demoOn)stopDemo();for(const id of [...GRP.keys()])removeM(id);minT=Date.now()-30000;try{localStorage.setItem('bh-mint',String(minT))}catch(e){}grpUI();req();toast('Kortet er ryddet. Gamle positioner vises ikke igen.')};
-  const nameOf=(id,name)=>{const m=GRP.get(id);if(m&&name){m.name=name;m.dirty=true;grpUI()}else if(name)pendingNames[id]=name};const pendingNames={};
+  const nameOf=(id,name)=>{if(NAMES[id])return;const m=GRP.get(id);if(m&&name){m.name=name;m.dirty=true;grpUI()}else if(name)pendingNames[id]=name};const pendingNames={};
   const updGrp3D=()=>{for(const m of GRP.values()){const [x,z]=m.pts[m.pts.length-1],gy=Math.max(ground(x,z),0);
     m.g.sp.position.set(x,gy+6,z);const k=MOB?1.25:1;m.g.sp.scale.set(.18*k,.06*k,1);
     const pp=m.pole.geometry.attributes.position;pp.setXYZ(0,x,gy,z);pp.setXYZ(1,x,gy+6,z);pp.needsUpdate=true;
@@ -945,13 +950,14 @@ async function build(D){
     $('gSrc').textContent={ingen:'Ingen kilde',demo:'Demo-gruppe (5× tid)',meshtastic:'Meshtastic via MQTT'}[grpSrc];
     $('gDemo').textContent=demoOn?'Stop demo':'Start demo';
     if(!ms.length){list.innerHTML='<p>Ingen positioner endnu.</p>';return}
-    list.innerHTML=ms.map((m,i)=>`<button data-g="${i}"><i></i><b></b><small></small></button>`).join('');
-    [...list.children].forEach((b,i)=>{const m=ms[i],[x,z]=m.pts[m.pts.length-1],[la,lo]=ll(x,z);b.querySelector('i').style.background=stCol(m);b.querySelector('b').textContent=m.name;
+    list.innerHTML=ms.map((m,i)=>`<div class="gr"><button data-g="${i}"><i></i><b></b><small></small></button><button data-n="${i}" aria-label="Giv navn">✎</button></div>`).join('');
+    list.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>renameUnit(ms[+b.dataset.n]));
+    [...list.querySelectorAll('[data-g]')].forEach((b,i)=>{const m=ms[i],[x,z]=m.pts[m.pts.length-1],[la,lo]=ll(x,z);b.querySelector('i').style.background=stCol(m);b.querySelector('b').textContent=m.name;
       const rf=MAP.me;b.querySelector('small').textContent=`${mgrs(la,lo)} · ${ageTxt(ageS(m))} siden`+(rf?(b=>` · ${km(b.d)} · ${String(b.mils(b.mag)).padStart(4,'0')} ‰ fra dig`)(bearing(rf[0],rf[1],x,z)):'');
       b.onclick=()=>{gp.classList.remove('on');if(MAP.on){MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=x;MAP.cz=z;MAP.sc=Math.max(MAP.sc,.5);req()}else{place(x,z+220,0,80);setAlt(null)}}})};
   const unitsUI=()=>{const el=$('mUnits');if(!el)return;const ms=[...GRP.values()];if(!ms.length){el.innerHTML='';return}
-    el.innerHTML=(ms.length>1?'<button data-u="*">Alle</button>':'')+ms.map((m,i)=>`<button data-u="${i}"><i style="background:${stCol(m)}"></i>${esc(m.name)} · ${ageTxt(ageS(m))}</button>`).join('');
-    el.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{if(b.dataset.u==='*'){fitGroup();return}const m=ms[+b.dataset.u],[x,z]=m.pts[m.pts.length-1];MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=x;MAP.cz=z;MAP.sc=Math.max(MAP.sc,.5);setInfo&&setInfo();req()})};
+    el.innerHTML=(ms.length>1?'<button data-u="*">Alle</button>':'')+ms.map((m,i)=>`<button data-u="${i}"${MAP.fid===m.id?' class="on"':''}><i style="background:${stCol(m)}"></i>${MAP.fid===m.id?'◎ Følger ':''}${esc(m.name)} · ${ageTxt(ageS(m))}</button>`).join('');
+    el.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{if(b.dataset.u==='*'){MAP.fid=null;fitGroup();unitsUI();return}const m=ms[+b.dataset.u],[x,z]=m.pts[m.pts.length-1];if(MAP.fid===m.id){MAP.fid=null;unitsUI();toast('Følger ikke længere '+m.name);return}MAP.fid=m.id;toast('Kortet følger '+m.name+'. Tryk igen for at stoppe.');MAP.follow=false;$('mFol').classList.remove('on');MAP.cx=x;MAP.cz=z;MAP.sc=Math.max(MAP.sc,.5);setInfo&&setInfo();unitsUI();req()})};
   setInterval(()=>{if(MAP.on)unitsUI()},5000);
   const fitGroup=()=>{const ms=[...GRP.values()];if(!ms.length){toast('Ingen positioner i gruppen endnu');return}
     let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const m of ms){const [x,z]=m.pts[m.pts.length-1];x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z)}
@@ -1013,7 +1019,7 @@ async function build(D){
     if(!lp||Math.hypot(x-lp[1],z-lp[2])>=15||t-lp[0]>=120000){T.p.push([t,Math.round(x),Math.round(z)]);sesSave()}
     const near=SET.near;for(const G of SES.grids){const key=id+'|'+G.k,old=SES.st[key]||'out',d=gridDist(G,x,z);
       const now=d===0?'in':d<=near?'near':(old!=='out'&&d<=near*1.4)?'near':'out';if(now===old)continue;SES.st[key]=now;
-      const ev=now==='in'?`Inde i grid ${G.k}`:now==='near'?(old==='in'?`Forlader grid ${G.k} (${Math.round(d)} m)`:`Nærmer sig grid ${G.k} (${Math.round(d)} m)`):`Forlader området ved grid ${G.k} (${Math.round(d)} m)`;
+      const dm=d<5?'':` (${Math.round(d)} m)`,ev=now==='in'?`Inde i grid ${G.k}`:now==='near'?(old==='in'?`Forlader grid ${G.k}${dm}`:`Nærmer sig grid ${G.k}${dm}`):`Forlader området ved grid ${G.k}${dm}`;
       autoRep(id,name,x,z,t,acc,ev,G,now)}};
   const motion=id=>{const p=SES&&SES.trk[id]&&SES.trk[id].p;if(!p||p.length<2)return '';const a=p[p.length-2],b=p[p.length-1],dt=(b[0]-a[0])/1000;if(dt<=0)return '';
     const br=bearing(a[1],a[2],b[1],b[2]),v=br.d/dt;return v<.3?'Står stille':`Kurs ${String(br.mils(br.mag)).padStart(4,'0')} ‰ (${Math.round(br.mag)}°) · ${(v*3.6).toFixed(1).replace('.',',')} km/t`};
@@ -1032,7 +1038,7 @@ async function build(D){
   const sesP=$('ses');
   const sesPill=()=>{const on=!!SES;$('bSes').classList.toggle('rec',on);$('mSes').classList.toggle('rec',on);$('bSes').textContent=on?'● REC':'Session';$('mSes').textContent=on?'● REC':'Session'};
   let flashT;const flashPill=()=>{$('bSes').classList.add('flash');$('mSes').classList.add('flash');clearTimeout(flashT);flashT=setTimeout(()=>{$('bSes').classList.remove('flash');$('mSes').classList.remove('flash')},4000)};
-  const LOGIC={start:'▶',stop:'■',grid:'▦',join:'＋',sitrep:'⚑',mark:'◆',stale:'⌛',resume:'↻'};
+  const LOGIC={start:'▶',stop:'■',grid:'▦',join:'＋',sitrep:'⚑',mark:'◆',stale:'⌛',resume:'↻',note:'✎'};
   const sesUI=()=>{if(!sesP.classList.contains('on'))return;
     $('sNew').hidden=!!SES;$('sAct').hidden=!SES;
     if(SES){$('sTitle').value=document.activeElement===$('sTitle')?$('sTitle').value:SES.name;
