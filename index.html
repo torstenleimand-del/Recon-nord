@@ -911,19 +911,20 @@ async function build(D){
     const remember=$('gRem').checked;try{localStorage.setItem('bh-mqtt',JSON.stringify({url,user,topic,pass:remember?pass:undefined,key:remember?$('gKey').value:undefined,mk:remember?$('gMk').value:undefined}))}catch(e){}
     try{gKey=await deriveKey($('gKey').value)}catch(e){gKey=null}
     let mkOk=false;try{mkOk=await MESH.setKey($('gMk').value)}catch(e){mqStatus('Meshtastic-kanalnøglen er ugyldig: '+e.message);return}
-    const meshTopic=((topic.match(/^(.*?)\/2\//)||[])[1]||'msh/EU_868')+'/2/e/#';let meshWarn=0,meshBad=0;
+    const meshTopic=((topic.match(/^(.*?)\/2\//)||[])[1]||'msh/EU_868')+'/2/e/#';let meshWarn=0,meshBad=0,mN=0,mOk=0,mPos=0,mLast=0,baseSt='';const mShow=()=>mqStatus(baseSt+` · Tracker-beskeder: ${mN} modtaget, ${mOk} læst, ${mPos} positioner`+(mLast?` (sidst ${new Date(mLast).toLocaleTimeString('da-DK')})`:''));
     mqStatus('Forbinder…');
     try{if(!window.mqtt)await loadScript("mqtt.min.js").catch(()=>loadScript('https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'))}catch(e){mqStatus('Kunne ikke hente MQTT-biblioteket. Inde i Claude er det spærret; læg siden på jeres egen https-adresse.');return}
     try{mq&&mq.end(true);mq=window.mqtt.connect(url,{username:user||undefined,password:pass||undefined,reconnectPeriod:5000,connectTimeout:10000})}catch(e){mqStatus('Fejl: '+e.message);return}
     const to=setTimeout(()=>{if(grpSrc!=='meshtastic')mqStatus('Ingen forbindelse endnu. Tjek adresse, brugernavn og kodeord. Inde i Claude er forbindelser til andre servere spærret.')},12000);
-    mq.on('connect',()=>{clearTimeout(to);mq.subscribe([topic,meshTopic]);grpSrc='meshtastic';mqStatus('Forbundet · lytter på '+topic+' og '+meshTopic+(gKey?' · gruppenøgle sat':'')+(mkOk?' · trackernøgle sat':' · ingen trackernøgle'));grpUI();if(shareW!==null)sendFix(true)});
+    mq.on('connect',()=>{clearTimeout(to);mq.subscribe([topic,meshTopic]);grpSrc='meshtastic';baseSt='Forbundet · lytter på '+topic+' og '+meshTopic+(gKey?' · gruppenøgle sat':'')+(mkOk?' · trackernøgle sat':' · INGEN trackernøgle');mShow();grpUI();if(shareW!==null)sendFix(true)});
     mq.on('error',e=>mqStatus('Fejl: '+(e&&e.message||e)+'. Inde i Claude er forbindelser til andre servere spærret; læg siden på jeres egen https-adresse.'));
     mq.on('close',()=>{if(grpSrc==='meshtastic')mqStatus('Forbindelsen er lukket, prøver igen…')});
     mq.on('message',async(tp,buf)=>{
-      if(tp.includes('/2/e/')){let r;try{r=await MESH.decode(buf instanceof Uint8Array?buf:new Uint8Array(buf))}catch(e){r=null}if(!r)return;
+      if(tp.includes('/2/e/')){mN++;mLast=Date.now();mShow();let r;try{r=await MESH.decode(buf instanceof Uint8Array?buf:new Uint8Array(buf))}catch(e){r=null}if(!r)return;
         const id='!'+r.from.toString(16).padStart(8,'0');
         if(r.locked){if(!meshWarn++)toast('Trackerdata modtaget. Skriv Meshtastic-kanalnøglen under Forbindelse for at se den.');return}
         if(r.bad||r.port==null||r.port>511){if(++meshBad===3)toast('Trackerdata kan ikke låses op. Tjek Meshtastic-kanalnøglen.');return}
+        mOk++;if(r.pos)mPos++;mShow();
         if(r.user&&r.user.long)nameOf(id,r.user.long);
         if(r.pos){const t=r.pos.time?Math.min(Date.now(),r.pos.time*1000):(r.rx?r.rx*1000:Date.now());addPos(id,r.pos.lat,r.pos.lon,t,pendingNames[id]||(GRP.has(id)?undefined:'Tracker '+id.slice(-4)))}
         return}
