@@ -861,6 +861,7 @@ async function build(D){
     g.font='600 26px Barlow, sans-serif';g.fillStyle=col==='#3b8cff'?'#b9d7ff':col;g.fillText(ageTxt(ageS(m))+' siden',94,64);
     g.fillStyle='rgba(14,18,24,.82)';g.beginPath();g.moveTo(170,84);g.lineTo(190,84);g.lineTo(180,104);g.fill();t.needsUpdate=true};
   const addPos=(id,lat,lon,t=Date.now(),name)=>{if(!isFinite(lat)||!isFinite(lon)||(lat===0&&lon===0)||t<minT)return;const [x,z]=toXZ(lat,lon);let m=GRP.get(id);
+    if(m&&m.pts.length){const lp=m.pts[m.pts.length-1];if(t<lp[2]-1000)return;if(Math.abs(t-lp[2])<=1000&&Math.hypot(x-lp[0],z-lp[1])<1)return}
     if(!m){m={id,name:name||id,pts:[],t,g:mkGrpSprite()};
       m.line=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(120*3),3)),grpLine);m.line.frustumCulled=false;m.line.renderOrder=29;scene.add(m.line);
       m.pole=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(6),3)),grpLine);m.pole.frustumCulled=false;scene.add(m.pole);GRP.set(id,m)}
@@ -963,7 +964,7 @@ async function build(D){
     try{if(!window.mqtt)await loadScript("mqtt.min.js").catch(()=>loadScript('https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'))}catch(e){mqStatus('Kunne ikke hente MQTT-biblioteket. Inde i Claude er det spærret; læg siden på jeres egen https-adresse.');return}
     try{mq&&mq.end(true);mq=window.mqtt.connect(url,{username:user||undefined,password:pass||undefined,reconnectPeriod:5000,connectTimeout:10000,clientId:'recon-'+myHex.slice(1)+'-'+(user||'x').replace(/[^\w-]/g,'').slice(0,20),clean:false})}catch(e){mqStatus('Fejl: '+e.message);return}
     const to=setTimeout(()=>{if(grpSrc!=='meshtastic')mqStatus('Ingen forbindelse endnu. Tjek adresse, brugernavn og kodeord. Inde i Claude er forbindelser til andre servere spærret.')},12000);
-    mq.on('connect',()=>{clearTimeout(to);mq.subscribe([topic,meshTopic],{qos:1});grpSrc='meshtastic';baseSt='Forbundet · lytter på '+topic+' og '+meshTopic+(gKey?' · gruppenøgle sat':'')+(mkOk?' · trackernøgle sat':' · INGEN trackernøgle');mShow();grpUI();if(shareW!==null)sendFix(true);else if(resumeShare){resumeShare=false;$('sOn').checked=true;startShare()}});
+    mq.on('connect',ck=>{clearTimeout(to);if(!(ck&&ck.sessionPresent)||!mq._subOnce){mq.subscribe([topic,meshTopic],{qos:1});mq._subOnce=1}grpSrc='meshtastic';baseSt='Forbundet · lytter på '+topic+' og '+meshTopic+(gKey?' · gruppenøgle sat':'')+(mkOk?' · trackernøgle sat':' · INGEN trackernøgle');mShow();grpUI();if(shareW!==null)sendFix(true);else if(resumeShare){resumeShare=false;$('sOn').checked=true;startShare()}});
     mq.on('error',e=>mqStatus('Fejl: '+(e&&e.message||e)+'. Inde i Claude er forbindelser til andre servere spærret; læg siden på jeres egen https-adresse.'));
     mq.on('close',()=>{if(grpSrc==='meshtastic')mqStatus('Forbindelsen er lukket, prøver igen…')});
     mq.on('message',async(tp,buf)=>{
