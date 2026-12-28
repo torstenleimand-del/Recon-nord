@@ -276,6 +276,14 @@ async function build(D){
   const META=D.meta||{name:'Bornholm'};
   if(META.search)$('pq').placeholder='Søg sted eller vej, '+META.search;
   if(D.meta){LON0=META.lon0;LAT0=META.lat0;KX=Math.cos(LAT0*Math.PI/180)*111320;EXT=META.ext;CELL=2*EXT/RES}
+  // the map origin can change when the map grows: move saved x/z data so markers and tracks stay at the same real place
+  if(D.meta)try{const o=JSON.parse(localStorage.getItem('bh-orig')||'null')||[12.46,55.90];
+    if(o[0]!==LON0||o[1]!==LAT0){const oKX=Math.cos(o[1]*Math.PI/180)*111320,cv=(x,z)=>{const la=o[1]-z/KY,lo=o[0]+x/oKX;return [(lo-LON0)*KX,-(la-LAT0)*KY]};
+      const walk=(v,k)=>{if(Array.isArray(v)){if(k==='p'&&v.length&&Array.isArray(v[0]))v.forEach(q=>{const c=cv(q[1],q[2]);q[1]=Math.round(c[0]);q[2]=Math.round(c[1])});else v.forEach(e=>walk(e));return}
+        if(v&&typeof v==='object'){if(typeof v.x==='number'&&typeof v.z==='number'){const c=cv(v.x,v.z);v.x=c[0];v.z=c[1]}for(const kk in v)if(v[kk]&&typeof v[kk]==='object')walk(v[kk],kk)}};
+      const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k==='bh-pins'||k.startsWith('bh-ses:'))keys.push(k)}
+      for(const k of keys){const v=JSON.parse(localStorage.getItem(k));walk(v);localStorage.setItem(k,JSON.stringify(v))}}
+    localStorage.setItem('bh-orig',JSON.stringify([LON0,LAT0]))}catch(e){console.warn('origin',e)}
   // field settings, remembered on this device
   const SET=Object.assign({names:'taktisk',roads:true,night:0,prec:5,mini:true,decl:5.5},(()=>{try{return JSON.parse(localStorage.getItem('bh-set')||'{}')}catch(e){return {}}})());
   const saveSet=()=>{try{localStorage.setItem('bh-set',JSON.stringify(SET))}catch(e){}};
@@ -380,7 +388,19 @@ async function build(D){
     let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
     C.p.push(...a,...b,...c2);for(let i=0;i<3;i++){C.n.push(nx,ny,nz);C.c.push(rgb[0],rgb[1],rgb[2])}};
   const quad=(C,a,b,c2,d,rgb)=>{tri(C,a,b,c2,rgb);tri(C,a,c2,d,rgb)};
-  for(const B of bld){
+  const bmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const bmeshes=[];
+  // one chunk at a time, so the temporary vertex lists of the whole map never exist at once (big maps ran phones out of memory)
+  const flushB=()=>{for(const [key,C] of chunks){const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(C.p,3));
+    geo.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(C.n.map(v=>Math.round(v*127))),3,true));
+    const cc=new Uint8Array(C.c);
+    geo.setAttribute('color',new THREE.BufferAttribute(cc,3,true));geo.computeBoundingSphere();
+    const mesh=new THREE.Mesh(geo,bmat);scene.add(mesh);bmeshes.push(mesh)}
+  chunks.clear()};
+  const bgroups=new Map();for(const B of bld){let sx=0,sz=0;const n=B.p.length/2;for(let i=0;i<B.p.length;i+=2){sx+=B.p[i];sz+=B.p[i+1]}const k=ck(sx/n,sz/n);let L=bgroups.get(k);if(!L)bgroups.set(k,L=[]);L.push(B)}
+  for(const blist of bgroups.values()){
+  for(const B of blist){
     let P=[];for(let i=0;i<B.p.length;i+=2)P.push([B.p[i],B.p[i+1]]);
     if(P.length<3)continue;
     let A=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a[0]*b[1]-b[0]*a[1]}
@@ -417,15 +437,7 @@ async function build(D){
       for(const t of tris)tri(C,[P[t[0]][0],y1,P[t[0]][1]],[P[t[2]][0],y1,P[t[2]][1]],[P[t[1]][0],y1,P[t[1]][1]],roof);
     }
   }
-  const bmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
-  const bmeshes=[];
-  for(const [key,C] of chunks){const geo=new THREE.BufferGeometry();
-    geo.setAttribute('position',new THREE.Float32BufferAttribute(C.p,3));
-    geo.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(C.n.map(v=>Math.round(v*127))),3,true));
-    const cc=new Uint8Array(C.c);
-    geo.setAttribute('color',new THREE.BufferAttribute(cc,3,true));geo.computeBoundingSphere();
-    const mesh=new THREE.Mesh(geo,bmat);scene.add(mesh);bmeshes.push(mesh)}
-  chunks.clear();
+  flushB()}
 
   /* ---------- trees ---------- */
   await step('Planter skov',80);
@@ -693,9 +705,11 @@ async function build(D){
   const mapEl=$('map'),mc2=$('mcv'),mg=mc2.getContext('2d');
   // static layers as Path2D in world metres
   const P2=(rings)=>{const p=new Path2D();for(const r of rings){for(let i=0;i<r.length;i+=2)i?p.lineTo(r[i],r[i+1]):p.moveTo(r[i],r[i+1]);p.closePath()}return p};
-  const landP=P2(land.flat()),forP=new Path2D(),watP=new Path2D(),bldP=new Path2D(),rdP=[new Path2D(),new Path2D(),new Path2D(),null,new Path2D()];
+  const landP=P2(land.flat()),forP=new Path2D(),watP=new Path2D(),rdP=[new Path2D(),new Path2D(),new Path2D(),null,new Path2D()];
   for(const f of forest)forP.addPath(P2(f));for(const w of water)watP.addPath(P2(w));
-  for(const b of bld){const r=b.p;for(let i=0;i<r.length;i+=2)i?bldP.lineTo(r[i],r[i+1]):bldP.moveTo(r[i],r[i+1]);bldP.closePath()}
+  // buildings in 1 km tiles: one huge Path2D gets very slow to build in Chrome, and tiles let the map draw only what is on screen
+  const BT=1000,bldT=new Map();
+  for(const b of bld){const r=b.p,k=Math.floor(r[0]/BT)+','+Math.floor(r[1]/BT);let P=bldT.get(k);if(!P)bldT.set(k,P=new Path2D());for(let i=0;i<r.length;i+=2)i?P.lineTo(r[i],r[i+1]):P.moveTo(r[i],r[i+1]);P.closePath()}
   for(const r of roads){const P=rdP[r.c];if(!P)continue;for(let i=0;i<r.p.length;i+=2)i?P.lineTo(r.p[i],r.p[i+1]):P.moveTo(r.p[i],r.p[i+1])}
   // contours every 20 m from the terrain grid (marching squares)
   const cont=[new Path2D(),new Path2D()];
@@ -719,7 +733,8 @@ async function build(D){
     if(sc>.08){g.strokeStyle='#555';g.lineWidth=lw(sc>.5?1.2:.8);g.stroke(rdP[2])}
     g.strokeStyle='#7a6a4a';g.setLineDash([lw(4),lw(3)]);g.lineWidth=lw(1);if(sc>.25)g.stroke(rdP[4]);g.setLineDash([]);
     for(const [i,c1,c2,w] of [[1,'#333','#ffd35a',3],[0,'#333','#e2463c',4]]){g.strokeStyle=c1;g.lineWidth=Math.max(lw(w+2),w*.0+ (i?8:10));g.lineWidth=lw(w+2);g.stroke(rdP[i]);g.strokeStyle=c2;g.lineWidth=lw(w);g.stroke(rdP[i])}
-    if(sc>.15){g.fillStyle='#2b2b2b';g.fill(bldP)}
+    if(sc>.15){g.fillStyle='#2b2b2b';const hw=W/2/sc+300,hh=H/2/sc+300;
+      for(let i=Math.floor((cx-hw)/BT);i<=Math.floor((cx+hw)/BT);i++)for(let j=Math.floor((cz-hh)/BT);j<=Math.floor((cz+hh)/BT);j++){const P=bldT.get(i+','+j);if(P)g.fill(P)}}
     // MGRS grid
     g.setTransform(dpr,0,0,dpr,0,0);
     const w2x=(x,z)=>[W/2+(x-cx)*sc,H/2+(z-cz)*sc];
