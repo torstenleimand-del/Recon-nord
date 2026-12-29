@@ -875,7 +875,9 @@ async function build(D){
     g.font='700 34px Barlow, sans-serif';g.fillStyle='#fff';g.textBaseline='middle';g.fillText(m.name.slice(0,12),94,32);
     g.font='600 26px Barlow, sans-serif';g.fillStyle=col==='#3b8cff'?'#b9d7ff':col;g.fillText(ageTxt(ageS(m))+' siden',94,64);
     g.fillStyle='rgba(14,18,24,.82)';g.beginPath();g.moveTo(170,84);g.lineTo(190,84);g.lineTo(180,104);g.fill();t.needsUpdate=true};
-  const addPos=(id,lat,lon,t=Date.now(),name)=>{if(!isFinite(lat)||!isFinite(lon)||(lat===0&&lon===0)||t<minT)return;const [x,z]=toXZ(lat,lon);let m=GRP.get(id);
+  // units that have sent nothing for 2 hours are hidden; they come back with their next position
+  const STALE=2*3600e3;
+  const addPos=(id,lat,lon,t=Date.now(),name)=>{if(!isFinite(lat)||!isFinite(lon)||(lat===0&&lon===0)||t<minT||Date.now()-t>STALE)return;const [x,z]=toXZ(lat,lon);let m=GRP.get(id);
     if(m&&m.pts.length){const lp=m.pts[m.pts.length-1];if(t<lp[2]-1000)return;if(Math.abs(t-lp[2])<=1000&&Math.hypot(x-lp[0],z-lp[1])<1)return}
     if(!m){m={id,name:name||id,pts:[],t,g:mkGrpSprite()};
       m.line=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(120*3),3)),grpLine);m.line.frustumCulled=false;m.line.renderOrder=29;scene.add(m.line);
@@ -908,6 +910,7 @@ async function build(D){
     demoOn=true;grpSrc='demo';grpUI();toast('Demo-gruppe startet (5× tid)')};
   const stopDemo=()=>{demoOn=false;for(const d of demo)removeM(d.id);demo=[];if(grpSrc==='demo')grpSrc='ingen';grpUI()};
   const removeM=id=>{const m=GRP.get(id);if(!m)return;scene.remove(m.g.sp,m.line,m.pole);GRP.delete(id);req()};
+  setInterval(()=>{const now=Date.now();let n=0;for(const m of [...GRP.values()])if(now-m.t>STALE&&!String(m.id).startsWith('demo-')){removeM(m.id);n++}if(n)grpUI()},60000);
   /* ---- share my own phone position (needs the page on your own https address and an MQTT server) ---- */
   /* ---- Meshtastic protobuf (msh/.../2/e/...) : decode ServiceEnvelope, decrypt with the channel key (AES-CTR) ---- */
   const MESH=(()=>{
